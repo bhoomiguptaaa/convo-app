@@ -1,7 +1,7 @@
 /**
- * Clerk Middleware - Route Protection for Convo
+ * Clerk Proxy (Next.js 16) - Route Protection for Convo
  * 
- * This middleware:
+ * This proxy:
  * - Allows PUBLIC routes for customers/employees/landing pages
  * - Protects authenticated owner ACTION routes (setup, dashboard, settings)
  * - Does NOT redirect away from /s/:slug/owner - that's a public landing page
@@ -92,7 +92,7 @@ export default clerkMiddleware(async (auth, req) => {
 
 export const config = {
   matcher: [
-    // Run middleware on all routes except static files and Next.js internals
+    // Run proxy on all routes except static files and Next.js internals
     "/((?!.+\\.[\\w]+$|_next).*)",
     "/",
     "/(api|trpc)(.*)",
