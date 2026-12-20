@@ -3,7 +3,7 @@
 Seed convo_test database with realistic multi-tenant test data.
 
 This script inserts minimal but realistic data for manual testing:
-- 1 shop (Bishops Tempe)
+- 1 shop (Your Shop Name)
 - 1 shop owner membership
 - 1 phone number
 - 2 services
@@ -70,18 +70,18 @@ async def seed_data():
         async with async_session_maker() as session:
             # Check if shop already exists
             existing_shop = await session.scalar(
-                select(Shop).where(Shop.slug == "bishops-tempe")
+                select(Shop).where(Shop.slug == "your-shop-name")
             )
             
             if existing_shop:
-                print("ℹ️  Shop 'bishops-tempe' already exists. Skipping seed.")
+                print("ℹ️  Shop 'your-shop-name' already exists. Skipping seed.")
                 print(f"   Shop ID: {existing_shop.id}")
                 shop = existing_shop
             else:
                 # Create shop
                 shop = Shop(
-                    name="Bishops Tempe",
-                    slug="bishops-tempe",
+                    name="Your Shop Name",
+                    slug="your-shop-name",
                     timezone="America/Phoenix",
                     address="123 Mill Ave, Tempe, AZ 85281",
                     category="Barbershop",

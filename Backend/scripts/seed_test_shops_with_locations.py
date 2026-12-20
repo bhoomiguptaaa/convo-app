@@ -72,8 +72,8 @@ def parse_time(time_str: str) -> time:
 
 TEST_SHOPS = [
     {
-        "name": "Bishop's Barbershop Tempe",
-        "slug": "bishops-barbershop-tempe",
+        "name": "Your Shop Name",
+        "slug": "your-shop-name",
         "address": "123 Mill Avenue, Tempe, AZ 85281",
         "category": "barbershop",
         "latitude": 33.4255,

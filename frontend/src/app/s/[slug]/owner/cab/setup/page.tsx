@@ -369,7 +369,7 @@ export default function CabOwnerSetupPage() {
                 type="text"
                 value={businessName}
                 onChange={(e) => setBusinessName(e.target.value)}
-                placeholder="e.g., Bishop's Airport Transfers"
+                placeholder="e.g., Metro Airport Transfers"
                 required
                 className="w-full px-4 py-3 rounded-xl input-glass text-white placeholder-gray-500"
               />

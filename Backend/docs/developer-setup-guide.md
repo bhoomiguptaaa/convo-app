@@ -112,7 +112,7 @@ This creates 5 test shops in Phoenix metro area with:
 **Expected Output:**
 
 ```
-✅ Created Bishop's Barbershop Tempe (33.4255, -111.94)
+✅ Created Your Shop Name (33.4255, -111.94)
 ✅ Created Tempe Hair Salon (33.4356, -111.9543)
 ✅ Created Phoenix Beauty Studio (33.4484, -112.074)
 ✅ Created Scottsdale Styles (33.5092, -111.899)
@@ -164,7 +164,7 @@ curl -X POST http://localhost:8000/router/search-by-location \
 # Test delegation
 curl -X POST http://localhost:8000/router/delegate \
   -H "Content-Type: application/json" \
-  -d '{"shop_slug": "bishops-barbershop-tempe"}'
+  -d '{"shop_slug": "your-shop-name"}'
 ```
 
 ---
@@ -376,7 +376,7 @@ VALUES (
 
 ```bash
 # Remove all test shops
-psql $DATABASE_URL -c "DELETE FROM shops WHERE slug LIKE 'bishops-barbershop-tempe%' OR slug LIKE 'tempe-hair-salon%'"
+psql $DATABASE_URL -c "DELETE FROM shops WHERE slug LIKE 'your-shop-name%' OR slug LIKE 'tempe-hair-salon%'"
 
 # Clear analytics
 psql $DATABASE_URL -c "TRUNCATE router_analytics;"

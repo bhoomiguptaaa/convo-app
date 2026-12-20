@@ -162,7 +162,7 @@ You: I'd love to help you book a haircut! Where are you located? You can share a
 User: 85281
 You: Found 3 great options near Tempe:
 
-**Bishops Tempe** - 0.5 miles away
+**Your Shop Name** - 0.5 miles away
 📍 123 Mill Ave, Tempe, AZ
 
 **Classic Cuts** - 2.1 miles away
@@ -173,8 +173,8 @@ You: Found 3 great options near Tempe:
 
 Which one would you like to book with?
 
-User: Bishops
-You: Great choice! Welcome to Bishops Tempe! Here are their services:
+User: Your Shop Name
+You: Great choice! Welcome to Your Shop Name! Here are their services:
 
 • Men's Haircut - $35 (30 min)
 • Women's Haircut - $55 (45 min)

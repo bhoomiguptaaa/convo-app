@@ -48,7 +48,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BusinessInfo'
               example:
-                business_name: "Bishops Tempe"
+                business_name: "Your Shop Name"
                 timezone: "America/Phoenix"
                 working_hours_start: "09:00"
                 working_hours_end: "17:00"

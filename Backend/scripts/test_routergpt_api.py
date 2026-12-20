@@ -246,7 +246,7 @@ async def test_delegation(suite: TestSuite):
     logger.info("=" * 60)
     
     # Use shop from location search or default
-    shop_slug = suite.shop_slug or "bishops-tempe"
+    shop_slug = suite.shop_slug or "your-shop-name"
     
     # Test 2.1: Basic delegation
     logger.info(f"\n🤝 Test 2.1: Delegate to {shop_slug}")
@@ -327,7 +327,7 @@ async def test_chat_with_context(suite: TestSuite):
     logger.info("TEST 3: Chat with RouterGPT Context")
     logger.info("=" * 60)
     
-    shop_slug = suite.shop_slug or "bishops-tempe"
+    shop_slug = suite.shop_slug or "your-shop-name"
     session_id = suite.session_id or str(uuid.uuid4())
     
     # Test 3.1: Chat with full context
@@ -437,7 +437,7 @@ async def test_error_scenarios(suite: TestSuite):
     
     # Test 4.3: Empty messages array
     logger.info("\n⚠️  Test 4.3: Empty messages array in chat")
-    shop_slug = suite.shop_slug or "bishops-tempe"
+    shop_slug = suite.shop_slug or "your-shop-name"
     status, data = await suite.request("POST", f"/s/{shop_slug}/chat", {
         "messages": []
     })

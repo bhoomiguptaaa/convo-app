@@ -8,6 +8,7 @@
 
 Chat · Voice · WhatsApp · ChatGPT Plugin · Owner Dashboard
 
+[![CI](https://github.com/bhoomiguptaaa/convo-app/actions/workflows/ci.yml/badge.svg)](https://github.com/bhoomiguptaaa/convo-app/actions/workflows/ci.yml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![pgvector](https://img.shields.io/badge/pgvector-RAG-blueviolet)](https://github.com/pgvector/pgvector)
@@ -119,10 +120,10 @@ Every request resolves to a single `ShopContext` dataclass (frozen / immutable) 
 **Cross-tenant model:** the `customers` table is global (by email/phone), but `customer_shop_profiles` and `customer_stylist_preferences` isolate per-shop behavior — customers can exist across multiple shops without bleeding preferences.
 
 **RBAC:** `shop_members` table with `OWNER` / `MANAGER` / `EMPLOYEE` roles. Auth splits:
-- **Clerk JWT** for owners and managers
+- **Clerk Bearer JWT** strictly enforced for owners and managers (zero legacy `X-User-Id` or `localStorage` user-ID plumbing)
 - **PIN-hash sessions** (`PyJWT` + `cryptography`) for stylists / employees
 
-**Audit trail:** `audit_logs` table records actor, action, target, and JSON metadata for every significant mutation.
+**Audit & Static Verification:** `audit_logs` table records actor, action, target, and JSON metadata for every significant mutation. `python3 -B scripts/check_tenant_scoping.py --strict` passes with `0 CRITICAL / 0 HIGH / 0 WARNING`, and Next.js 16 route protection runs via `frontend/src/proxy.ts` with `0` TypeScript errors and `0` ESLint errors/warnings (`npm run lint -- --max-warnings=0`).
 
 ---
 
@@ -163,7 +164,7 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 | HTTP client | httpx (async) | 0.27.2 |
 | Email | Resend API | — |
 | Geocoding | Google Maps API + DB cache | — |
-| Testing | pytest + pytest-asyncio (13 test suites) | — |
+| Testing | pytest + pytest-asyncio (14 test suites: 157 unit + 48 CI DB integration tests) | — |
 
 ### Frontend
 
@@ -178,6 +179,7 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 
 ### Infrastructure
 
+- GitHub Actions 4-job CI (`.github/workflows/ci.yml`): backend unit & static checks, `pgvector/pgvector:pg16` migrations (`000`–`016`) + integration tests, frontend typecheck/lint/build, and Docker Compose build
 - Docker Compose (`pgvector/pgvector:pg16`, FastAPI backend, Next.js frontend)
 - Vercel-compatible Next.js frontend
 - 12-factor env config via Pydantic Settings
@@ -206,15 +208,16 @@ Backend/
 │   ├── whatsapp.py                ← WhatsApp dispatch
 │   └── ...
 ├── migrations/                    ← 17 SQL migrations (000_init.sql–016_booking_cancel_and_cab_cancelled_fields.sql), 28 tables
-└── tests/                         ← 13 test_*.py suites (135 DB-free unit tests + Postgres integration tests)
+└── tests/                         ← 14 test_*.py suites (157 DB-free unit tests + 48 Postgres/pgvector CI tests)
 
 frontend/
 ├── src/
 │   ├── app/                       ← 15 Next.js App Router pages
 │   ├── components/                ← 19 React components (21 files incl. barrel exports)
 │   ├── hooks/                     ← 9 custom hooks
+│   ├── proxy.ts                   ← Next.js 16 + Clerk route protection (0 TS/ESLint warnings)
 │   └── lib/
-│       ├── api.ts / api.client.ts ← Browser-facing & proxy API helpers
+│       ├── api.ts / api.client.ts ← Browser-facing & proxy API helpers (Clerk Bearer JWT)
 │       └── api.server.ts          ← Server-component API helper
 ```
 
@@ -236,7 +239,7 @@ frontend/
 | LLM integration points | **6 distinct workflows** |
 | Promo trigger lifecycle points | **5** |
 | Shop resolution methods | **5** |
-| Test suites | **13** (`135` DB-free unit tests + Postgres integration suites) |
+| Test suites | **14** (`157` DB-free unit tests + `48` Postgres/`pgvector` CI integration tests) |
 | External API integrations | **5** (OpenAI, Twilio, Google Maps, Clerk, Resend) |
 
 ---

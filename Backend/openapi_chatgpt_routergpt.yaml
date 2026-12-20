@@ -120,10 +120,10 @@ paths:
                         slug:
                           type: string
                           description: Use this in /s/{slug}/... endpoints
-                          example: "bishops-barbershop-tempe"
+                          example: "your-shop-name"
                         name:
                           type: string
-                          example: "Bishop's Barbershop Tempe"
+                          example: "Your Shop Name"
                         address:
                           type: string
                           nullable: true
@@ -169,7 +169,7 @@ paths:
                 shop_slug:
                   type: string
                   description: Shop slug from search results
-                  example: "bishops-barbershop-tempe"
+                  example: "your-shop-name"
                 customer_context:
                   type: object
                   nullable: true
@@ -200,10 +200,10 @@ paths:
                     example: true
                   shop_slug:
                     type: string
-                    example: "bishops-barbershop-tempe"
+                    example: "your-shop-name"
                   shop_name:
                     type: string
-                    example: "Bishop's Barbershop Tempe"
+                    example: "Your Shop Name"
                   session_id:
                     type: string
                     format: uuid
@@ -211,7 +211,7 @@ paths:
                     example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
                   initial_message:
                     type: string
-                    example: "Welcome to Bishop's Barbershop Tempe! I can help you book a haircut. We offer Men's Haircut, Beard Trim, and more."
+                    example: "Welcome to Your Shop Name! I can help you book a haircut. We offer Men's Haircut, Beard Trim, and more."
                   available_services:
                     type: array
                     items:
@@ -261,7 +261,7 @@ paths:
           description: Shop slug from search results
           schema:
             type: string
-          example: "bishops-barbershop-tempe"
+          example: "your-shop-name"
       responses:
         '200':
           description: Business information
@@ -272,7 +272,7 @@ paths:
                 properties:
                   business_name:
                     type: string
-                    example: "Bishop's Barbershop Tempe"
+                    example: "Your Shop Name"
                   timezone:
                     type: string
                     example: "America/Phoenix"
@@ -310,7 +310,7 @@ paths:
           description: Shop slug from search results
           schema:
             type: string
-          example: "bishops-barbershop-tempe"
+          example: "your-shop-name"
       responses:
         '200':
           description: List of services
@@ -352,7 +352,7 @@ paths:
           description: Shop slug from search results
           schema:
             type: string
-          example: "bishops-barbershop-tempe"
+          example: "your-shop-name"
       responses:
         '200':
           description: List of stylists
@@ -390,7 +390,7 @@ paths:
           description: Shop slug from search results
           schema:
             type: string
-          example: "bishops-barbershop-tempe"
+          example: "your-shop-name"
         - name: service_id
           in: query
           required: true
@@ -478,7 +478,7 @@ paths:
           description: Shop slug from search results
           schema:
             type: string
-          example: "bishops-barbershop-tempe"
+          example: "your-shop-name"
       requestBody:
         required: true
         content:
@@ -618,7 +618,7 @@ paths:
           description: Shop slug from search results
           schema:
             type: string
-          example: "bishops-barbershop-tempe"
+          example: "your-shop-name"
       requestBody:
         required: true
         content:
@@ -706,7 +706,7 @@ paths:
           description: Shop slug from search results
           schema:
             type: string
-          example: "bishops-barbershop-tempe"
+          example: "your-shop-name"
         - name: email
           in: query
           required: false

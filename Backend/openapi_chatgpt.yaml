@@ -99,8 +99,8 @@ paths:
                 radius_miles: 10.0
                 results:
                   - business_id: 2
-                    slug: "bishops-tempe"
-                    name: "Bishops Tempe"
+                    slug: "your-shop-name"
+                    name: "Your Shop Name"
                     category: "barbershop"
                     address: "123 Mill Ave, Tempe, AZ 85281"
                     timezone: "America/Phoenix"
@@ -153,7 +153,7 @@ paths:
             schema:
               $ref: '#/components/schemas/DelegateRequest'
             example:
-              shop_slug: "bishops-tempe"
+              shop_slug: "your-shop-name"
               customer_context:
                 intent: "haircut"
                 location:
@@ -168,10 +168,10 @@ paths:
                 $ref: '#/components/schemas/DelegateResponse'
               example:
                 success: true
-                shop_slug: "bishops-tempe"
-                shop_name: "Bishops Tempe"
+                shop_slug: "your-shop-name"
+                shop_name: "Your Shop Name"
                 session_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
-                initial_message: "Welcome to Bishops Tempe! I understand you're looking for haircut. We offer Men's Haircut, Women's Haircut, Beard Trim and more. What would you like to book today?"
+                initial_message: "Welcome to Your Shop Name! I understand you're looking for haircut. We offer Men's Haircut, Women's Haircut, Beard Trim and more. What would you like to book today?"
                 available_services:
                   - id: 1
                     name: "Men's Haircut"
@@ -221,10 +221,10 @@ paths:
         - name: slug
           in: path
           required: true
-          description: Shop URL slug (e.g., "bishops-tempe")
+          description: Shop URL slug (e.g., "your-shop-name")
           schema:
             type: string
-          example: "bishops-tempe"
+          example: "your-shop-name"
       requestBody:
         required: true
         content:
@@ -269,8 +269,8 @@ paths:
                   - "1:00 PM"
                   - "2:30 PM"
                   - "4:00 PM"
-                shop_slug: "bishops-tempe"
-                shop_name: "Bishops Tempe"
+                shop_slug: "your-shop-name"
+                shop_name: "Your Shop Name"
         '404':
           description: Shop not found
           content:
@@ -299,7 +299,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BusinessInfo'
               example:
-                business_name: "Bishops Tempe"
+                business_name: "Your Shop Name"
                 timezone: "America/Phoenix"
                 working_hours_start: "09:00"
                 working_hours_end: "17:00"
@@ -967,7 +967,7 @@ components:
           type: string
           nullable: true
           description: Optional text query to filter results
-          example: "bishops"
+          example: "haircut"
 
     LocationSearchResult:
       type: object
@@ -985,11 +985,11 @@ components:
         slug:
           type: string
           description: URL-safe slug for routing to shop endpoints
-          example: "bishops-tempe"
+          example: "your-shop-name"
         name:
           type: string
           description: Business display name
-          example: "Bishops Tempe"
+          example: "Your Shop Name"
         category:
           type: string
           nullable: true
@@ -1088,7 +1088,7 @@ components:
         shop_slug:
           type: string
           description: Shop slug from search results
-          example: "bishops-tempe"
+          example: "your-shop-name"
         customer_context:
           $ref: '#/components/schemas/CustomerContext'
 
@@ -1139,11 +1139,11 @@ components:
         shop_slug:
           type: string
           description: Shop slug for subsequent requests
-          example: "bishops-tempe"
+          example: "your-shop-name"
         shop_name:
           type: string
           description: Shop display name
-          example: "Bishops Tempe"
+          example: "Your Shop Name"
         session_id:
           type: string
           format: uuid
@@ -1152,7 +1152,7 @@ components:
         initial_message:
           type: string
           description: Welcome message to show the customer
-          example: "Welcome to Bishops Tempe! I understand you're looking for haircut. We offer Men's Haircut, Women's Haircut, Beard Trim and more. What would you like to book today?"
+          example: "Welcome to Your Shop Name! I understand you're looking for haircut. We offer Men's Haircut, Women's Haircut, Beard Trim and more. What would you like to book today?"
         available_services:
           type: array
           items:

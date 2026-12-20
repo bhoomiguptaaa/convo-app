@@ -59,11 +59,11 @@ SELECT * FROM services WHERE name = :name  -- Missing shop_id!
 
 | Source | Use Case | Example |
 |--------|----------|---------|
-| URL slug | Web app routes | `/s/bishops-tempe/chat` → shop_id=1 |
+| URL slug | Web app routes | `/s/your-shop-name/chat` → shop_id=1 |
 | Auth token claim | Authenticated APIs | JWT `shop_id` claim from owner login |
 | Twilio `To` number | Voice calls | `+16234048440` → shop_id=1 via `phone_numbers` table |
 | API key lookup | ChatGPT/external | API key → shop_id mapping |
-| Subdomain | Future | `bishops-tempe.convo.ai` → shop_id=1 |
+| Subdomain | Future | `your-shop-name.convo.ai` → shop_id=1 |
 
 **NEVER trust:**
 - Client-provided `shop_id` in request body
@@ -129,7 +129,7 @@ async def endpoint(
 
 ```python
 # FORBIDDEN
-prompt = "You are a booking assistant for Bishops Tempe..."
+prompt = "You are a booking assistant for Your Shop Name..."
 
 # REQUIRED
 shop = await get_shop(session, ctx.shop_id)
@@ -182,7 +182,7 @@ User: "Book me a haircut at the Phoenix location"
          [RouterGPT]
     - Understands request
     - Searches shop registry
-    - Returns: shop_slug="bishops-tempe"
+    - Returns: shop_slug="your-shop-name"
                 ↓
          [Handoff to per-shop assistant]
     - ShopContext(shop_id=1) established
@@ -199,8 +199,8 @@ User: "Book me a haircut at the Phoenix location"
 ```python
 # RouterGPT shop search returns:
 {
-    "slug": "bishops-tempe",
-    "name": "Bishops Tempe",
+    "slug": "your-shop-name",
+    "name": "Your Shop Name",
     "city": "Tempe",
     "state": "AZ",
     "services_summary": "Haircuts, Beard Trims, ...",
@@ -275,4 +275,4 @@ Before any PR is merged, verify:
 | **Resolution** | Process of determining `shop_id` from trusted input |
 | **RLS** | Row-Level Security - database-level tenant isolation |
 | **RouterGPT** | AI layer that routes users to correct shop assistant |
-| **Slug** | URL-safe unique identifier for shop (e.g., `bishops-tempe`) |
+| **Slug** | URL-safe unique identifier for shop (e.g., `your-shop-name`) |

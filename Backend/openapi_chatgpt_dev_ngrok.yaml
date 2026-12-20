@@ -27,7 +27,7 @@ info:
     email: support@convoai.com
 
 servers:
-  - url: "https://entomological-herminia-cyanitic.ngrok-free.dev"
+  - url: "https://your-ngrok-domain.ngrok-free.dev"
     description: ngrok tunnel (replace with your ngrok URL)
 
 security:
@@ -49,7 +49,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BusinessInfo'
               example:
-                business_name: "Bishops Tempe"
+                business_name: "Your Shop Name"
                 timezone: "America/Phoenix"
                 working_hours_start: "09:00"
                 working_hours_end: "17:00"

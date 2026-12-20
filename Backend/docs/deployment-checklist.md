@@ -49,7 +49,7 @@ Complete checklist for deploying RouterGPT to production.
   ```sql
   DELETE FROM shops 
   WHERE slug IN (
-    'bishops-barbershop-tempe',
+    'your-shop-name',
     'tempe-hair-salon',
     'phoenix-beauty-studio',
     'scottsdale-styles',

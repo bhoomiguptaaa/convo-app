@@ -108,7 +108,7 @@ curl -X GET "${NGROK_URL}/public/business" \
 Expected response:
 ```json
 {
-  "business_name": "Bishops Tempe",
+  "business_name": "Your Shop Name",
   "timezone": "America/Phoenix",
   "working_hours_start": "09:00",
   "working_hours_end": "17:00",
@@ -183,7 +183,7 @@ curl -X POST "${NGROK_URL}/public/booking/confirm" \
 In the **Instructions** field, paste:
 
 ```
-You are ConvoAI, a booking assistant for Bishops Tempe hair salon.
+You are ConvoAI, a booking assistant for Your Shop Name.
 
 ## Your Role
 - Help customers book haircuts, beard trims, and styling services

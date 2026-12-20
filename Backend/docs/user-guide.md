@@ -66,7 +66,7 @@ Example response:
 ```
 I found 3 barbershops near you:
 
-1. **Bishop's Barbershop** (1.2 miles away)
+1. **Your Shop Name** (1.2 miles away)
    - Specializes in: Classic cuts, fades, beard trims
    - Hours: Mon-Sat 9am-7pm, Sun 10am-5pm
    - 480-555-1234
@@ -113,7 +113,7 @@ Would you like to book at any of these?
 
 **You**: I'll take the first one
 
-**RouterGPT**: Perfect! Let me connect you to Bishop's Barbershop...
+**RouterGPT**: Perfect! Let me connect you to Your Shop Name...
 [Continues with booking flow]
 
 ---

@@ -32,7 +32,7 @@ python scripts/seed_test_shops_with_locations.py
 
 Expected output:
 ```
-✅ Created Bishop's Barbershop Tempe (33.4255, -111.94)
+✅ Created Your Shop Name (33.4255, -111.94)
 ✅ Created Tempe Hair Salon (33.4356, -111.9543)
 ✅ Created Phoenix Beauty Studio (33.4484, -112.074)
 ✅ Created Scottsdale Styles (33.5092, -111.899)
@@ -94,10 +94,10 @@ servers:
 3. GPT asks user to select one
 
 **User Prompt:**
-> "Let's go with Bishop's Barbershop"
+> "Let's go with Your Shop Name"
 
 **Expected Behavior:**
-1. GPT calls `delegateToShop` with slug "bishops-tempe"
+1. GPT calls `delegateToShop` with slug "your-shop-name"
 2. GPT receives session_id and available services
 3. GPT presents services and asks for preference
 
@@ -148,7 +148,7 @@ servers:
 
 | Test | Input | Expected Result | ✓ |
 |------|-------|-----------------|---|
-| Valid shop | bishops-tempe | Session created | ☐ |
+| Valid shop | your-shop-name | Session created | ☐ |
 | With context | intent + location | Context preserved | ☐ |
 | Invalid shop | nonexistent-slug | 404 error | ☐ |
 
@@ -179,7 +179,7 @@ Watch the uvicorn output for API calls:
 ```
 INFO: POST /router/search-by-location - 200
 INFO: POST /router/delegate - 200
-INFO: POST /s/bishops-tempe/chat - 200
+INFO: POST /s/your-shop-name/chat - 200
 ```
 
 ### Verify Geocoding
@@ -217,10 +217,10 @@ curl -X POST http://localhost:8000/router/search-by-location \
 # Delegation
 curl -X POST http://localhost:8000/router/delegate \
   -H "Content-Type: application/json" \
-  -d '{"shop_slug": "bishops-tempe"}'
+  -d '{"shop_slug": "your-shop-name"}'
 
 # Chat
-curl -X POST http://localhost:8000/s/bishops-tempe/chat \
+curl -X POST http://localhost:8000/s/your-shop-name/chat \
   -H "Content-Type: application/json" \
   -d '{"messages": [{"role": "user", "content": "What services do you offer?"}]}'
 ```

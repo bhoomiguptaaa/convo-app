@@ -87,7 +87,7 @@ When a customer wants to check their booking(s):
 API_KEY="convo-chatgpt-booking-key-Ax7mN9pQ2rS4tU6vW8xY0z"
 
 # Base URL (development with ngrok)
-BASE_URL="https://entomological-herminia-cyanitic.ngrok-free.dev"
+BASE_URL="https://your-ngrok-domain.ngrok-free.dev"
 
 # Or for local testing
 BASE_URL="http://localhost:8000"

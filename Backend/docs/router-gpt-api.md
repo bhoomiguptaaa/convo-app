@@ -100,8 +100,8 @@ Find nearby businesses based on geographic coordinates.
   "results": [
     {
       "business_id": 15,
-      "slug": "bishops-barbershop-tempe",
-      "name": "Bishop's Barbershop Tempe",
+      "slug": "your-shop-name",
+      "name": "Your Shop Name",
       "category": "barbershop",
       "address": "123 Mill Avenue, Tempe, AZ 85281",
       "timezone": "America/Phoenix",
@@ -169,7 +169,7 @@ Hand off a customer to a specific shop's booking agent with context.
 
 ```json
 {
-  "shop_slug": "bishops-barbershop-tempe",
+  "shop_slug": "your-shop-name",
   "customer_context": {
     "intent": "haircut",
     "location": {
@@ -201,10 +201,10 @@ Hand off a customer to a specific shop's booking agent with context.
 ```json
 {
   "success": true,
-  "shop_slug": "bishops-barbershop-tempe",
-  "shop_name": "Bishop's Barbershop Tempe",
+  "shop_slug": "your-shop-name",
+  "shop_name": "Your Shop Name",
   "session_id": "52fe2139-bc0a-4dc1-bf1d-2f0a4453801b",
-  "initial_message": "Welcome to Bishop's Barbershop Tempe! I understand you're looking for haircut. We offer Men's Haircut, Beard Trim, Hot Towel Shave and more. What would you like to book today?",
+  "initial_message": "Welcome to Your Shop Name! I understand you're looking for haircut. We offer Men's Haircut, Beard Trim, Hot Towel Shave and more. What would you like to book today?",
   "available_services": [
     {
       "id": 45,
@@ -278,7 +278,7 @@ Include the `session_id` in requests to maintain context:
 curl -X POST https://your-domain.com/router/delegate \
   -H "Content-Type: application/json" \
   -d '{
-    "shop_slug": "bishops-barbershop-tempe",
+    "shop_slug": "your-shop-name",
     "customer_context": {
       "intent": "haircut",
       "location": {"lat": 33.4255, "lon": -111.94}
@@ -336,8 +336,8 @@ Continue the conversation with a shop's booking agent.
   "action": null,
   "data": null,
   "chips": ["Marcus", "Tony", "Derek", "No preference"],
-  "shop_slug": "bishops-barbershop-tempe",
-  "shop_name": "Bishop's Barbershop Tempe"
+  "shop_slug": "your-shop-name",
+  "shop_name": "Your Shop Name"
 }
 ```
 
