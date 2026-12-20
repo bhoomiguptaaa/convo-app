@@ -26,6 +26,7 @@ class BookingStatus(str, Enum):
     HOLD = "HOLD"
     CONFIRMED = "CONFIRMED"
     EXPIRED = "EXPIRED"
+    CANCELLED = "CANCELLED"
 
 
 class AppointmentStatus(str, Enum):

@@ -534,10 +534,14 @@ async def get_stylists_context(session: AsyncSession, shop_id: int) -> str:
     if not stylists:
         return "No stylists available"
     
-    specialties_result = await session.execute(select(StylistSpecialty))
+    stylist_ids = [stylist.id for stylist in stylists]
     specialties: dict[int, list[str]] = {}
-    for specialty in specialties_result.scalars().all():
-        specialties.setdefault(specialty.stylist_id, []).append(specialty.tag)
+    if stylist_ids:
+        specialties_result = await session.execute(
+            select(StylistSpecialty).where(StylistSpecialty.stylist_id.in_(stylist_ids))
+        )
+        for specialty in specialties_result.scalars().all():
+            specialties.setdefault(specialty.stylist_id, []).append(specialty.tag)
 
     lines = []
     for stylist in stylists:
@@ -587,7 +591,7 @@ async def chat_with_ai(
     # If we have email or phone but no name, try to look up from customer memory
     looked_up_name = None
     if (customer_email or customer_phone) and not customer_name:
-        customer_ctx = await get_customer_context(session, customer_email, customer_phone)
+        customer_ctx = await get_customer_context(session, customer_email, customer_phone, shop_id=shop_id)
         if customer_ctx and customer_ctx.get("name"):
             looked_up_name = customer_ctx.get("name")
             customer_name = looked_up_name
@@ -636,10 +640,10 @@ async def chat_with_ai(
                 reply="Sure — what's the email on your last booking?",
                 action=None,
             )
-        customer_context = await get_customer_context(session, customer_email)
+        customer_context = await get_customer_context(session, customer_email, shop_id=shop_id)
         last_service = customer_context.get("last_service") if customer_context else None
         if last_service:
-            service = await find_service_by_name(session, last_service)
+            service = await find_service_by_name(session, shop_id, last_service)
             if service:
                 return ChatResponse(
                     reply=f"Got it. Booking {service.name} again. Pick a date below to see times.",
@@ -837,7 +841,7 @@ async def chat_with_ai(
             system_prompt += f"\n\nCURRENT BOOKING CONTEXT:\n" + "\n".join(context_parts)
 
     if customer_email:
-        customer_context = await get_customer_context(session, customer_email)
+        customer_context = await get_customer_context(session, customer_email, shop_id=shop_id)
         if customer_context:
             profile_lines = ["Customer Profile:"]
             if customer_context.get("last_service"):

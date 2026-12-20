@@ -1024,6 +1024,13 @@ async def ensure_call_summaries_table(conn) -> None:
 async def on_startup():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        bookingstatus_exists = await conn.execute(
+            text("SELECT 1 FROM pg_type WHERE typname = 'bookingstatus'")
+        )
+        if bookingstatus_exists.scalar_one_or_none():
+            await conn.execute(
+                text("ALTER TYPE bookingstatus ADD VALUE IF NOT EXISTS 'CANCELLED'")
+            )
         await ensure_identity_schema(conn)
         await ensure_call_summaries_table(conn)
         await conn.execute(

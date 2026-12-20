@@ -367,6 +367,10 @@ class CabBooking(Base):
     )
     rejected_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     rejection_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    cancelled_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    cancelled_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     
     # Driver assignment
     assigned_driver_id: Mapped[Optional[int]] = mapped_column(

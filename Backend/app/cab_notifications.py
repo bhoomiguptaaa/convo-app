@@ -14,7 +14,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .cab_models import CabBooking
+from .cab_models import CabBooking, CabOwner
 from .models import Shop
 from .core.config import get_settings
 from .emailer import send_booking_email_with_ics
@@ -26,6 +26,7 @@ settings = get_settings()
 async def notify_owner_new_booking(
     session: AsyncSession,
     booking: CabBooking,
+    owner_email: Optional[str] = None,
 ) -> bool:
     """
     Send notification to the shop owner about a new cab booking.
@@ -62,6 +63,25 @@ async def notify_owner_new_booking(
         # Check if email is configured
         if not settings.resend_api_key or not settings.resend_from:
             logger.warning("Email not configured (Resend). Skipping notification.")
+            return False
+
+        resolved_owner_email = owner_email.strip() if isinstance(owner_email, str) else ""
+        if not resolved_owner_email and session is not None:
+            owner_result = await session.execute(
+                select(CabOwner.email).where(
+                    CabOwner.shop_id == booking.shop_id,
+                    CabOwner.active.is_(True),
+                )
+            )
+            db_email = owner_result.scalar_one_or_none()
+            if isinstance(db_email, str):
+                resolved_owner_email = db_email.strip()
+
+        if not resolved_owner_email:
+            logger.warning(
+                f"No cab owner email configured for shop_id={booking.shop_id}. "
+                f"Skipping notification for booking {booking.id}."
+            )
             return False
         
         # Build email content
@@ -113,18 +133,11 @@ async def notify_owner_new_booking(
         </html>
         """
         
-        # For now, we'll use a placeholder - in production, you'd get the owner's email
-        # from shop_members table or a dedicated cab_owner field
-        owner_email = settings.resend_from  # Placeholder: send to configured from address
-        
-        # Don't create ICS for cab bookings (not an appointment)
-        # Just send a simple notification email
         import httpx
-        import base64
-        
+
         payload = {
             "from": settings.resend_from,
-            "to": owner_email,
+            "to": resolved_owner_email,
             "subject": subject,
             "html": html_content,
         }

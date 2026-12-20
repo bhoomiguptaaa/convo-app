@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Path, status, Request, Form
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -1710,11 +1710,13 @@ import secrets
 from .models import (
     AppointmentStatus, 
     Customer, 
+    CustomerBookingStats,
     CustomerStylistPreference, 
     CustomerServicePreference,
     TimeOffRequest,
     TimeOffRequestStatus,
 )
+from .customer_memory import normalize_email, normalize_phone
 
 # In-memory session store for employees: {token: {"stylist_id": int, "shop_id": int, "expires_at": datetime}}
 _employee_sessions: dict[str, dict] = {}
@@ -1923,6 +1925,95 @@ async def employee_login(
     )
 
 
+async def _batch_resolve_customers_for_bookings(
+    session: AsyncSession,
+    bookings: list[Booking],
+) -> dict[object, Customer]:
+    """Batch-resolve Customer rows for bookings via normalized email/phone."""
+    email_candidates: set[str] = set()
+    phone_candidates: set[str] = set()
+
+    for b in bookings:
+        raw_email = (b.customer_email or "").strip().lower()
+        norm_email = normalize_email(b.customer_email)
+        if raw_email:
+            email_candidates.add(raw_email)
+        if norm_email:
+            email_candidates.add(norm_email)
+
+        raw_phone = (b.customer_phone or "").strip()
+        norm_phone = normalize_phone(b.customer_phone)
+        if raw_phone:
+            phone_candidates.add(raw_phone)
+        if norm_phone:
+            phone_candidates.add(norm_phone)
+
+    filters = []
+    if email_candidates:
+        filters.append(Customer.email.in_(email_candidates))
+    if phone_candidates:
+        filters.append(Customer.phone.in_(phone_candidates))
+
+    if not filters:
+        return {}
+
+    cust_result = await session.execute(select(Customer).where(or_(*filters)))
+    customers_by_email: dict[str, Customer] = {}
+    customers_by_phone: dict[str, Customer] = {}
+    for cust in cust_result.scalars().all():
+        if cust.email:
+            customers_by_email[cust.email.strip().lower()] = cust
+            norm_e = normalize_email(cust.email)
+            if norm_e:
+                customers_by_email[norm_e] = cust
+        if cust.phone:
+            customers_by_phone[cust.phone.strip()] = cust
+            norm_p = normalize_phone(cust.phone)
+            if norm_p:
+                customers_by_phone[norm_p] = cust
+
+    resolved: dict[object, Customer] = {}
+    for b in bookings:
+        norm_e = normalize_email(b.customer_email)
+        raw_e = (b.customer_email or "").strip().lower()
+        cust = customers_by_email.get(norm_e) or customers_by_email.get(raw_e)
+        if not cust:
+            norm_p = normalize_phone(b.customer_phone)
+            raw_p = (b.customer_phone or "").strip()
+            cust = customers_by_phone.get(norm_p) or customers_by_phone.get(raw_p)
+        if cust:
+            resolved[b.id] = cust
+    return resolved
+
+
+def _build_booking_contact_filters(booking: Booking, customer: Customer | None = None) -> list:
+    """Build SQLAlchemy OR filters matching a booking's or customer's email/phone."""
+    emails = {
+        v for v in (
+            normalize_email(booking.customer_email),
+            (booking.customer_email or "").strip().lower(),
+            normalize_email(customer.email) if customer else "",
+            (customer.email or "").strip().lower() if customer and customer.email else "",
+        )
+        if v
+    }
+    phones = {
+        v for v in (
+            normalize_phone(booking.customer_phone),
+            (booking.customer_phone or "").strip(),
+            normalize_phone(customer.phone) if customer else "",
+            (customer.phone or "").strip() if customer and customer.phone else "",
+        )
+        if v
+    }
+    filters = []
+    if emails:
+        filters.append(Booking.customer_email.in_(emails))
+    if phones:
+        filters.append(Booking.customer_phone.in_(phones))
+    return filters
+
+
 @router.get("/employee/schedule", response_model=EmployeeScheduleResponse)
 async def get_employee_schedule(
     date_str: str | None = Query(None, description="Date in YYYY-MM-DD format"),
@@ -1949,7 +2040,7 @@ async def get_employee_schedule(
     if not stylist:
         raise HTTPException(status_code=404, detail="Stylist not found")
     
-    tz = ZoneInfo(ctx.shop_timezone or settings.chat_timezone)
+    tz = ZoneInfo(ctx.timezone or settings.chat_timezone)
     
     # Parse date or use today
     if date_str:
@@ -2001,15 +2092,14 @@ async def get_employee_schedule(
         for svc in svc_result.scalars().all():
             services_map[svc.id] = svc.name
     
-    # Get customer preferences for bookings with customer IDs
-    customer_ids = set()
-    for b in bookings:
-        if b.customer_id:
-            customer_ids.add(b.customer_id)
-    
-    customer_prefs = {}
+    # Batch-resolve Customer records by normalized email/phone (Booking has no customer_id)
+    customers_by_booking_id = await _batch_resolve_customers_for_bookings(session, bookings)
+    customer_ids = {cust.id for cust in customers_by_booking_id.values()}
+
+    stylist_prefs_map: dict[int, CustomerStylistPreference] = {}
+    service_prefs_map: dict[tuple[int, int], CustomerServicePreference] = {}
+    stats_map: dict[int, CustomerBookingStats] = {}
     if customer_ids:
-        # Get stylist preferences
         stylist_pref_result = await session.execute(
             select(CustomerStylistPreference)
             .where(
@@ -2019,28 +2109,27 @@ async def get_employee_schedule(
             )
         )
         for pref in stylist_pref_result.scalars().all():
-            if pref.customer_id not in customer_prefs:
-                customer_prefs[pref.customer_id] = {}
-            customer_prefs[pref.customer_id]["preferred_stylist"] = True
-            customer_prefs[pref.customer_id]["total_visits"] = pref.booking_count
-        
-        # Get service preferences for the services being booked
-        for b in bookings:
-            if b.customer_id and b.service_id:
-                svc_pref_result = await session.execute(
-                    select(CustomerServicePreference)
-                    .where(
-                        CustomerServicePreference.customer_id == b.customer_id,
-                        CustomerServicePreference.service_id == b.service_id,
-                        CustomerServicePreference.shop_id == ctx.shop_id,
-                    )
+            stylist_prefs_map[pref.customer_id] = pref
+
+        service_ids_for_prefs = {b.service_id for b in bookings if b.service_id}
+        if service_ids_for_prefs:
+            svc_pref_result = await session.execute(
+                select(CustomerServicePreference)
+                .where(
+                    CustomerServicePreference.customer_id.in_(customer_ids),
+                    CustomerServicePreference.service_id.in_(service_ids_for_prefs),
+                    CustomerServicePreference.shop_id == ctx.shop_id,
                 )
-                svc_pref = svc_pref_result.scalar_one_or_none()
-                if svc_pref:
-                    if b.customer_id not in customer_prefs:
-                        customer_prefs[b.customer_id] = {}
-                    customer_prefs[b.customer_id]["preferred_style_text"] = svc_pref.preferred_style_text
-                    customer_prefs[b.customer_id]["preferred_style_image_url"] = svc_pref.preferred_style_image_url
+            )
+            for svc_pref in svc_pref_result.scalars().all():
+                service_prefs_map[(svc_pref.customer_id, svc_pref.service_id)] = svc_pref
+
+        stats_result = await session.execute(
+            select(CustomerBookingStats)
+            .where(CustomerBookingStats.customer_id.in_(customer_ids))
+        )
+        for stat in stats_result.scalars().all():
+            stats_map[stat.customer_id] = stat
     
     # Format response
     schedule_bookings = []
@@ -2057,8 +2146,22 @@ async def get_employee_schedule(
         
         # Build customer preferences
         prefs = None
-        if b.customer_id and b.customer_id in customer_prefs:
-            prefs = customer_prefs[b.customer_id]
+        cust = customers_by_booking_id.get(b.id)
+        if cust:
+            booking_prefs: dict[str, object] = {}
+            stylist_pref = stylist_prefs_map.get(cust.id)
+            if stylist_pref:
+                booking_prefs["preferred_stylist"] = True
+                booking_prefs["total_visits"] = stylist_pref.booking_count
+            stat = stats_map.get(cust.id)
+            if stat:
+                booking_prefs["total_bookings"] = stat.total_bookings
+            svc_pref = service_prefs_map.get((cust.id, b.service_id)) if b.service_id else None
+            if svc_pref:
+                booking_prefs["preferred_style_text"] = svc_pref.preferred_style_text
+                booking_prefs["preferred_style_image_url"] = svc_pref.preferred_style_image_url
+            if booking_prefs:
+                prefs = booking_prefs
         
         schedule_bookings.append(EmployeeScheduleBooking(
             id=str(b.id),
@@ -2224,7 +2327,7 @@ async def create_time_off_request(
     """Submit a time-off request."""
     stylist_id = await get_authenticated_stylist(ctx, authorization)
     
-    tz = ZoneInfo(ctx.shop_timezone or settings.chat_timezone)
+    tz = ZoneInfo(ctx.timezone or settings.chat_timezone)
     
     try:
         start_date = datetime.strptime(req.start_date, "%Y-%m-%d").date()
@@ -2272,7 +2375,7 @@ async def get_my_time_off_requests(
     """Get all time-off requests for the current employee."""
     stylist_id = await get_authenticated_stylist(ctx, authorization)
     
-    tz = ZoneInfo(ctx.shop_timezone or settings.chat_timezone)
+    tz = ZoneInfo(ctx.timezone or settings.chat_timezone)
     
     result = await session.execute(
         select(TimeOffRequest)
@@ -2335,24 +2438,21 @@ async def get_customer_preferences_for_booking(
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
     
-    if not booking.customer_id:
+    resolved_customers = await _batch_resolve_customers_for_bookings(session, [booking])
+    customer = resolved_customers.get(booking.id)
+
+    if not customer:
         return {
             "customer_name": booking.customer_name or "Guest",
             "has_preferences": False,
             "preferences": None,
         }
-    
-    # Get customer details
-    customer_result = await session.execute(
-        select(Customer).where(Customer.id == booking.customer_id)
-    )
-    customer = customer_result.scalar_one_or_none()
-    
+
     # Get stylist preference
     stylist_pref_result = await session.execute(
         select(CustomerStylistPreference)
         .where(
-            CustomerStylistPreference.customer_id == booking.customer_id,
+            CustomerStylistPreference.customer_id == customer.id,
             CustomerStylistPreference.stylist_id == stylist_id,
             CustomerStylistPreference.shop_id == ctx.shop_id,
         )
@@ -2363,24 +2463,26 @@ async def get_customer_preferences_for_booking(
     service_pref_result = await session.execute(
         select(CustomerServicePreference)
         .where(
-            CustomerServicePreference.customer_id == booking.customer_id,
+            CustomerServicePreference.customer_id == customer.id,
             CustomerServicePreference.service_id == booking.service_id,
             CustomerServicePreference.shop_id == ctx.shop_id,
         )
     )
     service_pref = service_pref_result.scalar_one_or_none()
     
-    # Get booking history count
-    from sqlalchemy import func
-    history_result = await session.execute(
-        select(func.count(Booking.id))
-        .where(
-            Booking.customer_id == booking.customer_id,
-            Booking.shop_id == ctx.shop_id,
-            Booking.status == BookingStatus.CONFIRMED,
+    # Get booking history count using normalized email/phone (Booking has no customer_id)
+    contact_filters = _build_booking_contact_filters(booking, customer)
+    total_bookings = 0
+    if contact_filters:
+        history_result = await session.execute(
+            select(func.count(Booking.id))
+            .where(
+                Booking.shop_id == ctx.shop_id,
+                Booking.status == BookingStatus.CONFIRMED,
+                or_(*contact_filters),
+            )
         )
-    )
-    total_bookings = history_result.scalar() or 0
+        total_bookings = history_result.scalar() or 0
     
     preferences = {
         "is_preferred_stylist": stylist_pref is not None,
@@ -4018,7 +4120,7 @@ async def customer_cancel_ride(
     
     # Cancel the booking
     booking.status = CabBookingStatus.CANCELLED
-    booking.cancelled_at = datetime.utcnow()
+    booking.cancelled_at = datetime.now(timezone.utc)
     booking.cancelled_by = f"customer:{normalized_phone}"
     
     await session.commit()
@@ -4323,7 +4425,7 @@ async def whatsapp_webhook(
             
             # Cancel it
             booking.status = CabBookingStatus.CANCELLED
-            booking.cancelled_at = datetime.utcnow()
+            booking.cancelled_at = datetime.now(timezone.utc)
             booking.cancelled_by = f"customer:{normalized_phone}"
             
             await session.commit()
@@ -4394,7 +4496,7 @@ async def whatsapp_webhook(
             # Only one ride - cancel it directly
             booking = active_bookings[0]
             booking.status = CabBookingStatus.CANCELLED
-            booking.cancelled_at = datetime.utcnow()
+            booking.cancelled_at = datetime.now(timezone.utc)
             booking.cancelled_by = f"customer:{normalized_phone}"
             
             await session.commit()

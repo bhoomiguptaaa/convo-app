@@ -213,7 +213,7 @@ async def get_customer_context(
 
     booking_row = None
     if booking_filters:
-        booking_result = await session.execute(
+        booking_stmt = (
             select(Booking, Service, Stylist)
             .join(Service, Service.id == Booking.service_id)
             .join(Stylist, Stylist.id == Booking.stylist_id)
@@ -221,8 +221,11 @@ async def get_customer_context(
                 Booking.status == BookingStatus.CONFIRMED,
                 or_(*booking_filters),
             )
-            .order_by(Booking.start_at_utc.desc())
-            .limit(1)
+        )
+        if shop_id is not None:
+            booking_stmt = booking_stmt.where(Booking.shop_id == shop_id)
+        booking_result = await session.execute(
+            booking_stmt.order_by(Booking.start_at_utc.desc()).limit(1)
         )
         booking_row = booking_result.first()
 

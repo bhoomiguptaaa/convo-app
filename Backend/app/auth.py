@@ -386,7 +386,7 @@ async def require_cab_owner_access(
     await require_owner_or_manager(ctx, user_id, session)
     
     # Check if shop has cab services enabled
-    from .models import CabOwner
+    from .cab_models import CabOwner
     result = await session.execute(
         select(CabOwner).where(CabOwner.shop_id == ctx.shop_id)
     )
@@ -401,7 +401,7 @@ async def require_cab_owner_access(
             detail="Cab services are not enabled for this shop. Please enable them in settings.",
         )
     
-    if not cab_owner.is_active:
+    if not cab_owner.active:
         logger.warning(
             f"Access denied: Cab services disabled for shop {ctx.shop_id}"
         )
