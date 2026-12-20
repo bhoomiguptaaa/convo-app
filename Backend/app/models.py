@@ -649,8 +649,8 @@ class RouterAnalytics(Base):
         nullable=True,
     )
 
-    booking_id: Mapped[int | None] = mapped_column(
-        Integer,
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
         nullable=True,
     )
 

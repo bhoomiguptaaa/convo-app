@@ -21,7 +21,7 @@ Usage:
 
 import logging
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Union
 from uuid import UUID
 
 from sqlalchemy import Column, Integer, String, Boolean, Numeric, DateTime, Text, text
@@ -177,7 +177,7 @@ async def track_booking_complete(
     session_id: UUID,
     shop_id: int,
     shop_slug: str,
-    booking_id: Optional[int] = None,
+    booking_id: Optional[Union[UUID, str]] = None,
     customer_email: Optional[str] = None,
     service_id: Optional[int] = None,
     customer_latitude: Optional[float] = None,
@@ -213,12 +213,13 @@ async def track_booking_complete(
                 shop_latitude, shop_longitude
             )
         
+        booking_uuid = UUID(booking_id) if isinstance(booking_id, str) else booking_id
         analytics = RouterAnalytics(
             event_type="booking_complete",
             session_id=session_id,
             shop_id=shop_id,
             shop_slug=shop_slug,
-            booking_id=booking_id,
+            booking_id=booking_uuid,
             customer_email=customer_email,
             service_id=service_id,
             customer_to_shop_miles=distance,

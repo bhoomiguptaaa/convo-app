@@ -21,8 +21,8 @@ CREATE INDEX IF NOT EXISTS idx_shop_api_keys_hash ON shop_api_keys(api_key_hash)
 CREATE INDEX IF NOT EXISTS idx_shop_api_keys_shop ON shop_api_keys(shop_id);
 
 -- Record this migration
-INSERT INTO schema_migrations (version, name) 
-VALUES ('003', 'phase2_shop_api_keys')
+INSERT INTO schema_migrations (version, description)
+VALUES ('003_phase2_shop_api_keys', 'Phase 2 shop API keys for multi-tenant authentication')
 ON CONFLICT (version) DO NOTHING;
 
 -- Note: To generate an API key for a shop:

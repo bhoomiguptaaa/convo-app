@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS router_analytics (
     delegation_intent VARCHAR(200),  -- Customer's stated intent
     
     -- Booking completion data
-    booking_id INTEGER,  -- From bookings table (if applicable)
+    booking_id UUID,  -- From bookings table (if applicable)
     customer_email VARCHAR(255),
     service_id INTEGER,
     
