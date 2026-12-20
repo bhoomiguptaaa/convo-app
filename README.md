@@ -266,19 +266,18 @@ frontend/
 ### Backend
 
 ```bash
-# Start local Postgres 16 from the repo root (docker-compose.yml is at root)
+# Start local Postgres 16 from the repo root (docker-compose.yml uses plain postgres:16-alpine)
 docker compose up -d
 
 cd Backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# Apply raw SQL migrations
-make migrate
-
-# Run dev server
+# Run dev server (fresh databases auto-create core tables and seed data on startup)
 uvicorn app.main:app --reload --port 8000
 ```
+
+> **Database migrations:** Fresh local databases auto-create core tables and seed initial data on first Uvicorn startup. Incremental SQL migrations live in `Backend/migrations/` (`001`–`015`) and can be applied via `psql` when upgrading an existing database or enabling `pgvector` embeddings (`docker-compose.yml` runs plain `postgres:16-alpine` without `pgvector`).
 
 ### Frontend
 

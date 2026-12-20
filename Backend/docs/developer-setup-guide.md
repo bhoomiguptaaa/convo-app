@@ -73,23 +73,12 @@ TWILIO_FROM_NUMBER=
 
 ### 1.5 Run Database Migrations
 
-```bash
-# Run all migrations in order
-psql $DATABASE_URL -f migrations/001_add_pgvector_chunks.sql
-psql $DATABASE_URL -f migrations/002_phase1_multitenancy.sql
-psql $DATABASE_URL -f migrations/003_phase2_shop_api_keys.sql
-psql $DATABASE_URL -f migrations/004_phase6_shop_members.sql
-psql $DATABASE_URL -f migrations/005_phase7_audit_logs.sql
-psql $DATABASE_URL -f migrations/006_phase3_shop_location.sql
-psql $DATABASE_URL -f migrations/007_phase3_location_indexes.sql
-psql $DATABASE_URL -f migrations/008_geocoding_cache.sql
-psql $DATABASE_URL -f migrations/009_router_analytics.sql
-```
-
-**Or use the migration script:**
+Fresh local development databases also auto-create core tables and seed initial data on Uvicorn startup (`Base.metadata.create_all`). When upgrading an existing database or applying all numbered SQL migrations (`001`–`015`) from `Backend/migrations/`:
 
 ```bash
-./scripts/run_migrations.sh
+# Run all migrations (001-015) in order from Backend/
+# Note: 001_add_pgvector_chunks.sql requires pgvector (skip 001 on plain postgres:16-alpine when ENABLE_EMBEDDINGS=false)
+for f in migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
 ```
 
 ### 1.6 Verify Database Schema
@@ -326,8 +315,8 @@ source .venv/bin/activate
 # 2. Pull latest changes
 git pull
 
-# 3. Run migrations (if any new ones)
-./scripts/run_migrations.sh
+# 3. Apply any new SQL migrations (if needed)
+psql "$DATABASE_URL" -f migrations/<new_migration>.sql
 
 # 4. Start server
 uvicorn app.main:app --reload
