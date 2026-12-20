@@ -10,18 +10,18 @@ These are the PREFERRED routes for multi-tenant access. The old root routes
 (/chat, /owner/chat) are deprecated and will be removed in Phase 5.
 
 Usage:
-    POST /s/bishops-tempe/chat       -> Chat with shop "bishops-tempe"
-    POST /s/bishops-tempe/owner/chat -> Owner chat for shop "bishops-tempe" (requires auth)
-    GET  /s/bishops-tempe/services   -> List services for shop
-    GET  /s/bishops-tempe/stylists   -> List stylists for shop
+    POST /s/demo-salon/chat       -> Chat with shop "demo-salon"
+    POST /s/demo-salon/owner/chat -> Owner chat for shop "demo-salon" (requires auth)
+    GET  /s/demo-salon/services   -> List services for shop
+    GET  /s/demo-salon/stylists   -> List stylists for shop
     
     Public booking endpoints (no auth required):
-    GET  /s/bishops-tempe/public/business     -> Get business info
-    GET  /s/bishops-tempe/public/services     -> List services
-    GET  /s/bishops-tempe/public/stylists     -> List stylists
-    GET  /s/bishops-tempe/public/availability -> Check availability
-    POST /s/bishops-tempe/public/booking/quote   -> Create booking quote
-    POST /s/bishops-tempe/public/booking/confirm -> Confirm booking
+    GET  /s/demo-salon/public/business     -> Get business info
+    GET  /s/demo-salon/public/services     -> List services
+    GET  /s/demo-salon/public/stylists     -> List stylists
+    GET  /s/demo-salon/public/availability -> Check availability
+    POST /s/demo-salon/public/booking/quote   -> Create booking quote
+    POST /s/demo-salon/public/booking/confirm -> Confirm booking
 """
 
 import logging
@@ -76,7 +76,7 @@ router.include_router(public_booking_router, tags=["public-booking"])
 # ────────────────────────────────────────────────────────────────
 
 async def get_shop_context_from_slug(
-    slug: str = Path(..., description="Shop URL slug (e.g., 'bishops-tempe')"),
+    slug: str = Path(..., description="Shop URL slug (e.g., 'demo-salon')"),
     session: AsyncSession = Depends(get_session),
 ) -> ShopContext:
     """
@@ -209,7 +209,7 @@ async def get_shop_info(
     This is the SERVER-AUTHORITATIVE endpoint for shop routing.
     Frontend should use this to determine which dashboard to display.
     
-    Example: GET /s/bishops-tempe/info
+    Example: GET /s/demo-salon/info
     
     Response includes:
     - is_cab_service: True if this is a cab/transportation business
@@ -341,10 +341,10 @@ async def scoped_chat_endpoint(
         - customer_location: Lat/lon from location-based discovery
         - router_intent: Customer's stated intent (e.g., "haircut")
     
-    Example: POST /s/bishops-tempe/chat
+    Example: POST /s/demo-salon/chat
     
     With RouterGPT context:
-        POST /s/bishops-tempe/chat
+        POST /s/demo-salon/chat
         {
             "messages": [...],
             "router_session_id": "abc-123",
@@ -431,7 +431,7 @@ async def scoped_owner_chat_endpoint(
         X-User-Id: User identifier from auth provider
     
     Example: 
-        curl -X POST /s/bishops-tempe/owner/chat \\
+        curl -X POST /s/demo-salon/owner/chat \\
              -H "X-User-Id: user_abc123" \\
              -H "Content-Type: application/json" \\
              -d '{"messages": [{"role": "user", "content": "Show services"}]}'
@@ -514,7 +514,7 @@ async def scoped_list_services(
     """
     List all services for a shop.
     
-    Example: GET /s/bishops-tempe/services
+    Example: GET /s/demo-salon/services
     """
     services = await list_services(session, ctx.shop_id)
     
@@ -545,7 +545,7 @@ async def scoped_list_stylists(
     """
     List all active stylists for a shop.
     
-    Example: GET /s/bishops-tempe/stylists
+    Example: GET /s/demo-salon/stylists
     """
     stylists = await list_active_stylists(session, ctx.shop_id)
     
@@ -611,7 +611,7 @@ async def quick_add_service(
     Requires OWNER or MANAGER role.
     
     Example:
-        POST /s/bishops-tempe/owner/services/quick-add
+        POST /s/demo-salon/owner/services/quick-add
         {"name": "Men's Haircut", "duration_minutes": 30, "price_cents": 2500}
     """
     await require_owner_or_manager(ctx, user_id, session)
@@ -682,7 +682,7 @@ async def quick_add_stylist(
     Requires OWNER or MANAGER role.
     
     Example:
-        POST /s/bishops-tempe/owner/stylists/quick-add
+        POST /s/demo-salon/owner/stylists/quick-add
         {"name": "John Smith", "work_start": "09:00", "work_end": "17:00"}
     """
     await require_owner_or_manager(ctx, user_id, session)
@@ -747,27 +747,6 @@ async def quick_add_stylist(
         work_end=stylist.work_end.strftime("%H:%M"),
         active=stylist.active,
     )
-
-
-@router.get("/info")
-async def scoped_shop_info(
-    ctx: ShopContext = Depends(get_shop_context_from_slug),
-):
-    """
-    Get basic shop information.
-    
-    Useful for frontend to display shop name and build URLs.
-    
-    Example: GET /s/bishops-tempe/info
-    """
-    return {
-        "shop_id": ctx.shop_id,
-        "shop_slug": ctx.shop_slug,
-        "shop_name": ctx.shop_name,
-        "timezone": ctx.timezone,
-        "working_hours_start": settings.working_hours_start,
-        "working_hours_end": settings.working_hours_end,
-    }
 
 
 # ────────────────────────────────────────────────────────────────
@@ -1621,7 +1600,7 @@ async def scoped_owner_schedule(
         X-User-Id: User identifier from auth provider
     
     Example: 
-        GET /s/bishops-tempe/owner/schedule?date=2026-01-22&tz_offset_minutes=-420
+        GET /s/demo-salon/owner/schedule?date=2026-01-22&tz_offset_minutes=-420
     
     Returns:
         401: Missing X-User-Id header

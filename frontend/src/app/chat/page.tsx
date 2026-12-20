@@ -2184,7 +2184,7 @@ export default function ChatPage() {
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-xl font-semibold text-transparent bg-clip-text bg-gradient-to-r from-[#00d4ff] via-[#a855f7] to-[#ec4899]">
-                Bishops Tempe
+                Convo
               </h1>
               <p className="text-sm text-gray-500">Premium Hair Studio</p>
             </div>
@@ -2942,7 +2942,7 @@ export default function ChatPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
             <p className="text-gray-500 text-sm">
-              © 2025 Bishops Tempe. All rights reserved.
+              © 2025 Convo. All rights reserved.
             </p>
             <div className="flex items-center gap-6 text-sm text-gray-500">
               <a href="#" className="hover:text-[#00d4ff] transition-colors">Privacy</a>

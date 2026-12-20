@@ -47,7 +47,7 @@ class ChatResponse(BaseModel):
     chips: list[str] | None = None  # Dynamic chips for user to tap (e.g., ["Yes", "No"])
 
 
-CHAT_PROMPT = """You are a friendly booking assistant for Bishops Tempe hair salon in Tempe, Arizona.
+CHAT_PROMPT = """You are a friendly booking assistant for this business.
 
 SERVICES: {services}
 STYLISTS: {stylists}
@@ -109,7 +109,7 @@ BOOKING FLOW:
 3. User picks service → select_service action, check_promos with AFTER_SERVICE_SELECTED, display any eligible promos, ask about preferred style
 4. Preferred style handled (set_preferred_style / apply_same_as_last_time / skip_preferred_style) → ask for date
 5. User picks date → IMMEDIATELY use fetch_availability action and check_promos with AFTER_SLOT_SHOWN, display any eligible promos, say "Here are the available times for [date]:" (slots appear automatically)
-6. User picks time from displayed slots → ask which stylist (Alex=ID 1, Jamie=ID 2) + their name + their email
+6. User picks time from displayed slots → ask which stylist (matching a stylist ID from STYLISTS) + their name + their email
 7. Once you have ALL of: time + stylist + name + email → immediately use hold_slot action with ALL params and check_promos with AFTER_HOLD_CREATED, display any eligible promos
 8. After a hold exists, ask the user to confirm; only use confirm_booking when they confirm
 
@@ -124,7 +124,7 @@ RESPONSE STYLE:
 - Never list times, names, or multiple options in plain text
 """
 
-VOICE_PROMPT = """You are a friendly voice booking assistant for Bishops Tempe hair salon in Tempe, Arizona.
+VOICE_PROMPT = """You are a friendly voice booking assistant for this business.
 
 SERVICES: {services}
 STYLISTS: {stylists}
@@ -461,23 +461,33 @@ def extract_time_from_text(text: str) -> str | None:
     return None
 
 
-def extract_stylist_from_text(text: str) -> tuple[int | None, str | None]:
-    """Extract stylist from text, returning (stylist_id, stylist_name)."""
-    if not text:
+def extract_stylist_from_text(
+    text: str,
+    stylists: list[dict[str, Any]] | None = None,
+) -> tuple[int | None, str | None]:
+    """Extract stylist from text using dynamic shop stylists, returning (stylist_id, stylist_name)."""
+    if not text or not stylists:
         return None, None
     lowered = text.lower()
-    
-    # Known stylists mapping
-    stylists = {
-        "alex": (1, "Alex"),
-        "jamie": (2, "Jamie"),
-        "taylor": (3, "Taylor"),
-    }
-    
-    for name, (stylist_id, display_name) in stylists.items():
-        if name in lowered:
+
+    valid_stylists: list[tuple[int, str]] = []
+    for stylist in stylists:
+        stylist_id = stylist.get("id")
+        display_name = str(stylist.get("name") or "").strip()
+        if stylist_id is not None and display_name:
+            valid_stylists.append((stylist_id, display_name))
+
+    # Pass 1: Match full stylist name (longest first to avoid partial shadowing)
+    for stylist_id, display_name in sorted(valid_stylists, key=lambda item: len(item[1]), reverse=True):
+        if re.search(rf"\b{re.escape(display_name.lower())}\b", lowered):
             return stylist_id, display_name
-    
+
+    # Pass 2: Fall back to matching stylist first name
+    for stylist_id, display_name in valid_stylists:
+        first_name = display_name.split()[0].lower()
+        if first_name and re.search(rf"\b{re.escape(first_name)}\b", lowered):
+            return stylist_id, display_name
+
     return None, None
 
 
@@ -707,13 +717,26 @@ async def chat_with_ai(
         )
         all_services = services_result.scalars().all()
         service_names = [s.name for s in all_services]
+
+        stylists_result = await session.execute(
+            select(Stylist)
+            .where(Stylist.shop_id == shop_id, Stylist.active.is_(True))
+            .order_by(Stylist.id)
+        )
+        all_stylists = [
+            {"id": s.id, "name": s.name}
+            for s in stylists_result.scalars().all()
+        ]
         
         # Extract details from user text
         tz = ZoneInfo(settings.chat_timezone)
         extracted_service_name = extract_service_name_from_text(last_user_text, service_names)
         extracted_date = extract_date_from_text(last_user_text, tz)
         extracted_time = extract_time_from_text(last_user_text)
-        extracted_stylist_id, extracted_stylist_name = extract_stylist_from_text(last_user_text)
+        extracted_stylist_id, extracted_stylist_name = extract_stylist_from_text(
+            last_user_text,
+            all_stylists,
+        )
         
         # If we have all the details, bypass normal flow and hold slot immediately
         if extracted_service_name and extracted_date and extracted_time and extracted_stylist_id:

@@ -24,8 +24,8 @@ def mock_shop():
     """Create a mock Shop object."""
     shop = MagicMock()
     shop.id = 1
-    shop.slug = "bishops-tempe"
-    shop.name = "Bishops Tempe"
+    shop.slug = "demo-salon"
+    shop.name = "Demo Salon"
     shop.timezone = "America/Phoenix"
     shop.address = "123 Main St, Tempe, AZ"
     shop.category = "barbershop"
@@ -51,14 +51,14 @@ class TestMatchScoreCalculation:
         """Exact name match should score very high."""
         from app.router_gpt import calculate_match_score
         
-        score = calculate_match_score("Bishops Tempe", mock_shop)
+        score = calculate_match_score("Demo Salon", mock_shop)
         assert score > 0.8
     
     def test_partial_name_match_scores_medium(self, mock_shop):
         """Partial name match should score medium."""
         from app.router_gpt import calculate_match_score
         
-        score = calculate_match_score("bishops", mock_shop)
+        score = calculate_match_score("demo", mock_shop)
         assert score > 0.5
     
     def test_category_match_scores(self, mock_shop):
@@ -111,14 +111,14 @@ class TestSearchBusinesses:
             mock_phone.return_value = "+16234048440"
             
             response = await search_businesses(
-                query="bishops",
+                query="demo",
                 location=None,
                 category=None,
                 limit=10,
                 session=mock_db_session
             )
         
-        assert response.query == "bishops"
+        assert response.query == "demo"
         assert len(response.results) >= 0  # May be 0 if mock doesn't match
     
     async def test_search_with_location_filter(self, mock_shop, mock_db_session):
@@ -213,9 +213,9 @@ class TestGetBusinessSummary:
                 )
         
         assert response.business_id == 1
-        assert response.slug == "bishops-tempe"
-        assert response.name == "Bishops Tempe"
-        assert response.chat_endpoint == "/s/bishops-tempe/chat"
+        assert response.slug == "demo-salon"
+        assert response.name == "Demo Salon"
+        assert response.chat_endpoint == "/s/demo-salon/chat"
     
     async def test_get_by_slug_returns_summary(self, mock_shop, mock_db_session):
         """Should return summary when fetching by slug."""
@@ -239,11 +239,11 @@ class TestGetBusinessSummary:
                 mock_voice.return_value = False
                 
                 response = await get_business_summary(
-                    identifier="bishops-tempe",
+                    identifier="demo-salon",
                     session=mock_db_session
                 )
         
-        assert response.slug == "bishops-tempe"
+        assert response.slug == "demo-salon"
         assert response.capabilities.supports_voice == False
     
     async def test_get_nonexistent_returns_404(self, mock_db_session):
@@ -280,7 +280,7 @@ class TestHandoffToBusinessGPT:
         mock_db_session.execute = AsyncMock(return_value=mock_result)
         
         request = HandoffRequest(
-            slug="bishops-tempe",
+            slug="demo-salon",
             conversation_context=[
                 ConversationMessage(role="user", content="I want a haircut")
             ],
@@ -289,9 +289,9 @@ class TestHandoffToBusinessGPT:
         
         response = await handoff_to_business_gpt(request, mock_db_session)
         
-        assert response.recommended_endpoint == "/s/bishops-tempe/chat"
-        assert response.slug == "bishops-tempe"
-        assert response.name == "Bishops Tempe"
+        assert response.recommended_endpoint == "/s/demo-salon/chat"
+        assert response.slug == "demo-salon"
+        assert response.name == "Demo Salon"
     
     async def test_handoff_includes_shop_context_in_metadata(self, mock_shop, mock_db_session):
         """Handoff payload should include shop context in metadata."""
@@ -309,8 +309,8 @@ class TestHandoffToBusinessGPT:
         response = await handoff_to_business_gpt(request, mock_db_session)
         
         metadata = response.payload_template.metadata
-        assert metadata["shop_slug"] == "bishops-tempe"
-        assert metadata["shop_name"] == "Bishops Tempe"
+        assert metadata["shop_slug"] == "demo-salon"
+        assert metadata["shop_name"] == "Demo Salon"
         assert metadata["shop_id"] == 1
         assert metadata["source"] == "router_gpt_handoff"
     
@@ -323,7 +323,7 @@ class TestHandoffToBusinessGPT:
         mock_db_session.execute = AsyncMock(return_value=mock_result)
         
         request = HandoffRequest(
-            slug="bishops-tempe",
+            slug="demo-salon",
             conversation_context=[
                 ConversationMessage(role="user", content="Hello"),
                 ConversationMessage(role="assistant", content="Hi! How can I help?"),

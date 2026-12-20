@@ -4159,25 +4159,6 @@ async def eligible_promo(
     )
 
 
-@app.get("/owner/stylists/{stylist_id}/time_off")
-async def get_stylist_time_off(stylist_id: int, session: AsyncSession = Depends(get_session)):
-    result = await session.execute(
-        select(TimeOffBlock).where(TimeOffBlock.stylist_id == stylist_id).order_by(TimeOffBlock.start_at_utc)
-    )
-    blocks = result.scalars().all()
-    tz_offset = 0  # or get from request, but for simplicity
-    return [
-        {
-            "id": b.id,
-            "start_time": to_local_time_str(b.start_at_utc, tz_offset),
-            "end_time": to_local_time_str(b.end_at_utc, tz_offset),
-            "reason": b.reason,
-            "date": b.start_at_utc.date().isoformat(),
-        }
-        for b in blocks
-    ]
-
-
 @app.get("/owner/schedule")
 async def owner_schedule(
     date: str,

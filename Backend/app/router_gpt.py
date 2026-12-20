@@ -325,7 +325,7 @@ async def search_businesses(
     Returns ranked results with confidence scores.
     
     Example:
-        GET /router/search?query=bishops&location=tempe
+        GET /router/search?query=demo&location=tempe
         GET /router/search?query=haircut&category=barbershop
     """
     logger.info(f"RouterGPT search: query='{query}', location='{location}', category='{category}'")
@@ -415,11 +415,11 @@ async def get_business_summary(
     
     Accepts either:
     - Numeric business_id: /router/business/1
-    - Slug: /router/business/bishops-tempe
+    - Slug: /router/business/demo-salon
     
     Example:
         GET /router/business/1
-        GET /router/business/bishops-tempe
+        GET /router/business/demo-salon
     """
     logger.info(f"RouterGPT get_business_summary: identifier='{identifier}'")
     
@@ -497,7 +497,7 @@ async def handoff_to_business_gpt(
     Example:
         POST /router/handoff
         {
-            "slug": "bishops-tempe",
+            "slug": "demo-salon",
             "conversation_context": [
                 {"role": "user", "content": "I want to book a haircut"}
             ],
@@ -740,7 +740,7 @@ async def delegate_to_shop(
     Example:
         POST /router/delegate
         {
-            "shop_slug": "bishops-tempe",
+            "shop_slug": "demo-salon",
             "customer_context": {
                 "location": {"lat": 33.4255, "lon": -111.94},
                 "intent": "haircut"

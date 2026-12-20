@@ -45,8 +45,8 @@ class ShopResolveResponse(BaseModel):
         json_schema_extra = {
             "example": {
                 "shop_id": 1,
-                "slug": "bishops-tempe",
-                "name": "Bishops Tempe",
+                "slug": "demo-salon",
+                "name": "Demo Salon",
                 "found": True,
             }
         }
@@ -64,8 +64,8 @@ class ShopPublicInfo(BaseModel):
     class Config:
         json_schema_extra = {
             "example": {
-                "slug": "bishops-tempe",
-                "name": "Bishops Tempe",
+                "slug": "demo-salon",
+                "name": "Demo Salon",
                 "city": "Tempe",
                 "state": "AZ",
                 "services_summary": "Haircuts, Beard Trims, Hot Towel Shaves",
@@ -86,8 +86,8 @@ class ShopListItem(BaseModel):
         json_schema_extra = {
             "example": {
                 "id": 1,
-                "slug": "bishops-tempe",
-                "name": "Bishops Tempe",
+                "slug": "demo-salon",
+                "name": "Demo Salon",
                 "timezone": "America/Phoenix",
                 "address": "123 Mill Ave, Tempe, AZ 85281",
             }
@@ -149,7 +149,7 @@ async def list_shops(
 async def resolve_shop(
     slug: str = Query(
         ...,
-        description="Shop URL slug (e.g., 'bishops-tempe')",
+        description="Shop URL slug (e.g., 'demo-salon')",
         min_length=1,
         max_length=100,
         pattern=r"^[a-z0-9-]+$",

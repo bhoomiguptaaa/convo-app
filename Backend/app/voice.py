@@ -1231,7 +1231,7 @@ async def handle_confirm(call_sid: str, speech: str) -> VoiceResponse:
             # Generate call summary for confirmed booking
             return build_say_hangup_with_summary(call_sid, 
                 f"Perfect! Your booking is confirmed with {stylist_name}. "
-                f"A confirmation will be sent to your phone. Thanks for calling Bishops Tempe!"
+                "A confirmation will be sent to your phone. Thanks for calling!"
             )
             
         except Exception as e:

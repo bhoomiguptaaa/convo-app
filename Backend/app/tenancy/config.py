@@ -29,7 +29,7 @@ DEFAULT_SHOP_ID: int = 1
 # Used by get_default_shop() to find/create the default shop.
 #
 # TODO [Phase 2]: Remove - shops should be explicitly created, not auto-created.
-DEFAULT_SHOP_NAME: str = "Bishops Tempe"
+DEFAULT_SHOP_NAME: str = "Your Shop Name"
 
 
 # ────────────────────────────────────────────────────────────────

@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     working_hours_end: str = Field(default="17:00", alias="WORKING_HOURS_END")
     # Default Monday-Saturday (0 = Monday, 6 = Sunday)
     working_days: str = Field(default="0,1,2,3,4,5", alias="WORKING_DAYS")
-    default_shop_name: str = Field(default="Bishops Tempe", alias="DEFAULT_SHOP_NAME")
+    default_shop_name: str = Field(default="Your Shop Name", alias="DEFAULT_SHOP_NAME")
     chat_timezone: str = Field(default="America/Phoenix", alias="CHAT_TIMEZONE")
     resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
     resend_from: str | None = Field(default=None, alias="RESEND_FROM")

@@ -48,7 +48,7 @@ class ShopContext:
     
     Attributes:
         shop_id: The database ID of the shop (shops.id)
-        shop_slug: URL-safe identifier (e.g., "bishops-tempe"), may be None if resolved by ID
+        shop_slug: URL-safe identifier (e.g., "demo-salon"), may be None if resolved by ID
         shop_name: Human-readable shop name
         timezone: IANA timezone string (e.g., "America/Phoenix")
         category: Business type (e.g., "salon", "cab") - used for dashboard routing
@@ -127,7 +127,7 @@ async def resolve_shop_from_slug(
     
     Args:
         session: Database session
-        slug: Shop URL slug (e.g., "bishops-tempe")
+        slug: Shop URL slug (e.g., "demo-salon")
         
     Returns:
         ShopContext if found, None if slug not found

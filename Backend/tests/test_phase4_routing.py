@@ -29,8 +29,8 @@ def mock_shop_context():
     from app.tenancy import ShopContext
     return ShopContext(
         shop_id=1,
-        shop_slug="bishops-tempe",
-        shop_name="Bishops Tempe",
+        shop_slug="demo-salon",
+        shop_name="Demo Salon",
         timezone="America/Phoenix",
     )
 
@@ -60,11 +60,11 @@ class TestSlugResolution:
         with patch('app.routes_scoped.resolve_shop_from_slug', new_callable=AsyncMock) as mock_resolve:
             mock_resolve.return_value = mock_shop_context
             
-            ctx = await get_shop_context_from_slug("bishops-tempe", mock_db_session)
+            ctx = await get_shop_context_from_slug("demo-salon", mock_db_session)
             
             assert ctx.shop_id == 1
-            assert ctx.shop_slug == "bishops-tempe"
-            mock_resolve.assert_called_once_with(mock_db_session, "bishops-tempe")
+            assert ctx.shop_slug == "demo-salon"
+            mock_resolve.assert_called_once_with(mock_db_session, "demo-salon")
     
     @pytest.mark.asyncio
     async def test_invalid_slug_raises_404(self, mock_db_session):
@@ -135,16 +135,31 @@ class TestScopedRoutesResponse:
     """Tests for scoped route responses including shop_slug."""
     
     @pytest.mark.asyncio
-    async def test_shop_info_endpoint_returns_context(self, mock_shop_context):
-        """Shop info endpoint should return shop context fields."""
-        from app.routes_scoped import scoped_shop_info
-        
-        result = await scoped_shop_info(mock_shop_context)
-        
-        assert result["shop_id"] == 1
-        assert result["shop_slug"] == "bishops-tempe"
-        assert result["shop_name"] == "Bishops Tempe"
-        assert result["timezone"] == "America/Phoenix"
+    async def test_shop_info_endpoint_returns_context(self, mock_shop_context, mock_db_session):
+        """Shop info endpoint should return ShopInfoResponse for the scoped shop."""
+        from app.routes_scoped import get_shop_info
+
+        mock_shop = MagicMock()
+        mock_shop.id = mock_shop_context.shop_id
+        mock_shop.slug = mock_shop_context.shop_slug
+        mock_shop.name = mock_shop_context.shop_name
+        mock_shop.category = "salon"
+        mock_shop.timezone = mock_shop_context.timezone
+        mock_shop.address = "123 Main St, Tempe, AZ"
+        mock_shop.phone_number = "+15550100000"
+
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = mock_shop
+        mock_db_session.execute = AsyncMock(return_value=mock_result)
+
+        result = await get_shop_info(mock_shop_context, mock_db_session)
+
+        assert result.id == 1
+        assert result.slug == mock_shop_context.shop_slug
+        assert result.name == mock_shop_context.shop_name
+        assert result.timezone == "America/Phoenix"
+        assert result.is_cab_service is False
+        assert result.owner_dashboard_path == f"/s/{mock_shop_context.shop_slug}/owner"
     
     def test_scoped_response_models_include_shop_slug(self):
         """Scoped response models should include shop_slug field."""
