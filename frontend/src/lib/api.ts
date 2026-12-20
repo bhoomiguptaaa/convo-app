@@ -147,14 +147,21 @@ export interface ApiFetchOptions extends Omit<RequestInit, "body"> {
  * Get Clerk JWT token if available
  * This function safely retrieves the JWT from Clerk's session
  */
+type ClerkGlobal = {
+  session?: {
+    getToken: () => Promise<string | null>;
+  };
+};
+
 async function getClerkToken(): Promise<string | null> {
   try {
     if (typeof window === "undefined") return null;
     
     // Use Clerk's public API if available
-    if ((window as any).Clerk) {
+    const clerk = (window as Window & { Clerk?: ClerkGlobal }).Clerk;
+    if (clerk) {
       // First try default template
-      const token = await (window as any).Clerk.session?.getToken().catch((err: any) => {
+      const token = await clerk.session?.getToken().catch((err: unknown) => {
         if (DEBUG_LOGGING) {
           console.log('[API Auth] Clerk.session.getToken() failed:', err);
         }

@@ -1327,7 +1327,7 @@ export default function ShopOwnerDashboard() {
                   <div className="text-xs text-gray-500 text-center py-8">
                     No services configured yet.
                     <br />
-                    <span className="text-[#00d4ff]">Click "Add" above to create one!</span>
+                    <span className="text-[#00d4ff]">Click &quot;Add&quot; above to create one!</span>
                   </div>
                 )}
                 {dataLoading && (!services || services.length === 0) && (
@@ -1555,7 +1555,7 @@ export default function ShopOwnerDashboard() {
                   <div className="text-xs text-gray-500 text-center py-8">
                     No stylists configured yet.
                     <br />
-                    <span className="text-[#a855f7]">Click "Add" above to create one!</span>
+                    <span className="text-[#a855f7]">Click &quot;Add&quot; above to create one!</span>
                   </div>
                 )}
                 {dataLoading && (!stylists || stylists.length === 0) && (

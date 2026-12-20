@@ -308,7 +308,7 @@ export default function CabBookPage() {
             <ul className="space-y-2 text-sm text-gray-400">
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span>You'll receive a confirmation email with your booking details</span>
+                <span>You&apos;ll receive a confirmation email with your booking details</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
@@ -572,7 +572,7 @@ export default function CabBookPage() {
                 className="w-full px-4 py-3 rounded-xl input-glass text-white placeholder-gray-500"
               />
               <p className="text-xs text-gray-500 mt-1">
-                For airport pickups - we'll monitor your flight status
+                For airport pickups - we&apos;ll monitor your flight status
               </p>
             </div>
           </motion.div>

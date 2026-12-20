@@ -9,7 +9,7 @@
 
 import { SignIn } from "@clerk/nextjs";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense } from "react";
 
 // Enhanced Convo appearance configuration - Premium Cyberpunk Edition
 const convoClerkAppearance = {
@@ -84,24 +84,19 @@ type Particle = {
   delay: number;
 };
 
+const PARTICLES: Particle[] = Array.from({ length: 20 }, (_, i) => ({
+  left: `${((i * 37 + 11) % 97) + 1}%`,
+  top: `${((i * 53 + 17) % 97) + 1}%`,
+  duration: 5 + ((i * 29) % 10),
+  delay: Number((((i * 19) % 50) / 10).toFixed(1)),
+}));
+
 function SignInContent() {
   const searchParams = useSearchParams();
   const redirectUrl = searchParams.get("redirect_url");
-  const [particles, setParticles] = useState<Particle[]>([]);
   
   const afterSignInUrl = redirectUrl || "/onboarding";
   const afterSignUpUrl = redirectUrl || "/onboarding";
-
-  // Generate particle positions on the client only to avoid hydration mismatches
-  useEffect(() => {
-    const generated = Array.from({ length: 20 }, () => ({
-      left: `${Math.random() * 100}%`,
-      top: `${Math.random() * 100}%`,
-      duration: 5 + Math.random() * 10,
-      delay: Math.random() * 5,
-    }));
-    setParticles(generated);
-  }, []);
   
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#0a0e1a] p-6 relative overflow-hidden">
@@ -205,22 +200,20 @@ function SignInContent() {
         </div>
         
         {/* Floating particles effect (optional) */}
-        {particles.length > 0 && (
-          <div className="fixed inset-0 pointer-events-none overflow-hidden">
-            {particles.map((p, i) => (
-              <div
-                key={i}
-                className="absolute w-1 h-1 bg-[#00d4ff]/30 rounded-full"
-                style={{
-                  left: p.left,
-                  top: p.top,
-                  animation: `float ${p.duration}s ease-in-out infinite`,
-                  animationDelay: `${p.delay}s`,
-                }}
-              />
-            ))}
-          </div>
-        )}
+        <div className="fixed inset-0 pointer-events-none overflow-hidden">
+          {PARTICLES.map((p, i) => (
+            <div
+              key={i}
+              className="absolute w-1 h-1 bg-[#00d4ff]/30 rounded-full"
+              style={{
+                left: p.left,
+                top: p.top,
+                animation: `float ${p.duration}s ease-in-out infinite`,
+                animationDelay: `${p.delay}s`,
+              }}
+            />
+          ))}
+        </div>
       </div>
       
       {/* Keyframe animations */}

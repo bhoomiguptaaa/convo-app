@@ -100,11 +100,29 @@ interface CabBooking {
   assigned_at?: string;
 }
 
+type RawCabBooking = Omit<CabBooking, "id"> & {
+  id?: string;
+  booking_id?: string;
+};
+
 interface CabBookingListResponse {
-  items: CabBooking[];
+  items: RawCabBooking[];
   total: number;
   page: number;
   page_size: number;
+}
+
+interface AssignDriverResponse {
+  booking_id?: string;
+  pickup_text?: string;
+  drop_text?: string;
+  pickup_time?: string;
+  vehicle_type?: string;
+  status?: CabBooking["status"];
+  created_at?: string;
+  assigned_driver_id?: number;
+  assigned_driver?: CabDriver;
+  assigned_at?: string;
 }
 
 type TabType = "requests" | "rides" | "drivers";
@@ -334,8 +352,8 @@ export default function CabManagementPage() {
     try {
       const data: CabBookingListResponse = await apiFetch(`/s/${slug}/owner/cab/requests`);
       // Map booking_id to id for compatibility with the UI
-      const mappedItems: CabBooking[] = data.items.map((item: any) => ({
-        id: item.booking_id || item.id,  // Use booking_id from API, fallback to id
+      const mappedItems: CabBooking[] = data.items.map((item: RawCabBooking) => ({
+        id: item.booking_id || item.id || "",  // Use booking_id from API, fallback to id
         pickup_text: item.pickup_text,
         drop_text: item.drop_text,
         pickup_time: item.pickup_time,
@@ -384,8 +402,8 @@ export default function CabManagementPage() {
         `/s/${slug}/owner/cab/rides?upcoming_only=true`
       );
       // Map booking_id to id for compatibility with the UI
-      const mappedItems: CabBooking[] = data.items.map((item: any) => ({
-        id: item.booking_id || item.id,  // Use booking_id from API, fallback to id
+      const mappedItems: CabBooking[] = data.items.map((item: RawCabBooking) => ({
+        id: item.booking_id || item.id || "",  // Use booking_id from API, fallback to id
         pickup_text: item.pickup_text,
         drop_text: item.drop_text,
         pickup_time: item.pickup_time,
@@ -443,13 +461,13 @@ export default function CabManagementPage() {
     setDriverBookingsLoading(true);
 
     try {
-      const data = await apiFetch<{ items: CabBooking[] | { booking_id: string }[] }>(
+      const data = await apiFetch<{ items: RawCabBooking[] }>(
         `/s/${slug}/owner/cab/drivers/${driverId}/bookings?upcoming_only=false`
       );
-      const items = (data.items || []).map((item: any) => ({
+      const items: CabBooking[] = (data.items || []).map((item: RawCabBooking) => ({
         ...item,
-        id: item.id || item.booking_id, // normalize legacy booking_id field
-      })) as CabBooking[];
+        id: item.id || item.booking_id || "", // normalize legacy booking_id field
+      }));
       setDriverBookings(items);
     } catch (err) {
       console.error("Error fetching driver bookings:", err);
@@ -691,7 +709,7 @@ export default function CabManagementPage() {
     setActionLoading(true);
 
     try {
-      const response: any = await apiFetch(
+      const response = await apiFetch<AssignDriverResponse>(
         `/s/${slug}/owner/cab/requests/${bookingId}/assign-driver`,
         {
           method: "POST",
@@ -741,7 +759,7 @@ export default function CabManagementPage() {
     setActionLoading(true);
 
     try {
-      const response: any = await apiFetch(
+      const response: Record<string, unknown> = await apiFetch(
         `/s/${slug}/owner/cab/rides/${bookingId}/complete`,
         {
           method: "POST",
@@ -1111,9 +1129,9 @@ export default function CabManagementPage() {
                   exit={{ opacity: 0, y: -10 }}
                   onClick={() => {
                     // Ensure the booking has an id field (map booking_id to id if needed)
-                    const bookingWithId = {
+                    const bookingWithId: CabBooking = {
                       ...booking,
-                      id: booking.id || (booking as any).booking_id
+                      id: booking.id || (booking as RawCabBooking).booking_id || ""
                     };
                     console.log("Selected booking:", bookingWithId);
                     setSelectedBooking(bookingWithId);

@@ -63,9 +63,24 @@ type Stage =
   | "CONFIRMING"
   | "DONE";
 
+type AIActionParams = {
+  service_id?: number | string;
+  stylist_id?: number | string;
+  date?: string;
+  start_time?: string;
+  slots?: Slot[];
+  customer_name?: string;
+  customer_email?: string;
+  booking_id?: string;
+  preferred_style_text?: string;
+  preferred_style_image_url?: string;
+  tentative_date?: string;
+  [key: string]: unknown;
+};
+
 type AIAction = {
   type: string;
-  params?: Record<string, any>;
+  params?: AIActionParams;
 };
 
 type ChatAPIResponse = {
@@ -95,6 +110,13 @@ type BookingTrack = {
   total_price_cents?: number;
 };
 
+type PromoConstraints = {
+  combo_service_ids?: number[];
+  perk_description?: string;
+  min_spend_cents?: number;
+  [key: string]: unknown;
+};
+
 type Promo = {
   id: number;
   shop_id: number;
@@ -103,7 +125,7 @@ type Promo = {
   service_id?: number | null;
   discount_type: string;
   discount_value?: number | null;
-  constraints_json?: Record<string, any> | null;
+  constraints_json?: PromoConstraints | null;
   custom_copy?: string | null;
   start_at_utc?: string | null;
   end_at_utc?: string | null;

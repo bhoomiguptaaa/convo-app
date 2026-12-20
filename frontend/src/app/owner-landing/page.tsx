@@ -23,11 +23,17 @@ import {
 // Landing Page - Shop Selector / Onboarding Entry
 // ──────────────────────────────────────────────────────────
 
+interface OwnerShopSummary {
+  id: number;
+  slug: string;
+  name: string;
+}
+
 export default function OwnerLandingPage() {
   const router = useRouter();
   const { user, isLoaded } = useUser();
   const apiClient = useApiClient();
-  const [userShops, setUserShops] = useState<any[]>([]);
+  const [userShops, setUserShops] = useState<OwnerShopSummary[]>([]);
   const [loadingShops, setLoadingShops] = useState(false);
   const [showShopsDropdown, setShowShopsDropdown] = useState(false);
   const userId = user?.id;
@@ -46,7 +52,7 @@ export default function OwnerLandingPage() {
       try {
         console.log("Fetching shops for user:", currentUserId);
         // Use authenticated client so Clerk token is included
-        const shops = await apiClient.fetch<any[]>(`/users/${currentUserId}/shops`);
+        const shops = await apiClient.fetch<OwnerShopSummary[]>(`/users/${currentUserId}/shops`);
 
         if (isMounted) {
           setUserShops(Array.isArray(shops) ? shops : []);

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -28,63 +28,76 @@ type Shop = {
 type FetchState = "idle" | "loading" | "success" | "error";
 type ErrorType = "network" | "server" | "empty" | null;
 
+const subscribeToStorage = (onStoreChange: () => void) => {
+  window.addEventListener("storage", onStoreChange);
+  return () => window.removeEventListener("storage", onStoreChange);
+};
+const getRecentShopSnapshot = () => localStorage.getItem("employee_recent_shop");
+const getRecentShopServerSnapshot = () => null;
+
+function classifyShopFetchError(err: unknown): { type: ErrorType; message: string } {
+  if (isApiError(err)) {
+    if (err.status === 503) {
+      return { type: "network", message: "Backend server is unavailable. Please try again later." };
+    }
+    if (err.status >= 500) {
+      return { type: "server", message: "Server error. Please try again later." };
+    }
+    return { type: "server", message: err.detail || "Failed to load shops." };
+  }
+  return { type: "network", message: "Connection error. Please check your network." };
+}
+
 export default function EmployeeShopSelectionPage() {
   const router = useRouter();
   const [shops, setShops] = useState<Shop[]>([]);
-  const [fetchState, setFetchState] = useState<FetchState>("idle");
+  const [fetchState, setFetchState] = useState<FetchState>("loading");
   const [errorType, setErrorType] = useState<ErrorType>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [recentShop, setRecentShop] = useState<string | null>(null);
+  const recentShop = useSyncExternalStore(
+    subscribeToStorage,
+    getRecentShopSnapshot,
+    getRecentShopServerSnapshot
+  );
 
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const recent = localStorage.getItem("employee_recent_shop");
-      if (recent) {
-        setRecentShop(recent);
-      }
-    }
+  const applyShopsSuccess = useCallback((data: Shop[]) => {
+    setShops(data);
+    setFetchState("success");
+    setErrorType(data.length === 0 ? "empty" : null);
+    setErrorMessage("");
   }, []);
 
-  const fetchShops = useCallback(async () => {
+  const applyShopsError = useCallback((err: unknown) => {
+    console.error("Failed to fetch shops:", err);
+    const mapped = classifyShopFetchError(err);
+    setFetchState("error");
+    setErrorType(mapped.type);
+    setErrorMessage(mapped.message);
+  }, []);
+
+  const fetchShops = useCallback(() => {
     setFetchState("loading");
     setErrorType(null);
     setErrorMessage("");
-
-    try {
-      // Use centralized apiFetch with proper proxy
-      const data = await apiFetch<Shop[]>("/registry/shops", { skipAuth: true });
-      setShops(data);
-      setFetchState("success");
-      
-      if (data.length === 0) {
-        setErrorType("empty");
-      }
-    } catch (err) {
-      console.error("Failed to fetch shops:", err);
-      setFetchState("error");
-      
-      if (isApiError(err)) {
-        if (err.status === 503) {
-          setErrorType("network");
-          setErrorMessage("Backend server is unavailable. Please try again later.");
-        } else if (err.status >= 500) {
-          setErrorType("server");
-          setErrorMessage("Server error. Please try again later.");
-        } else {
-          setErrorType("server");
-          setErrorMessage(err.detail || "Failed to load shops.");
-        }
-      } else {
-        setErrorType("network");
-        setErrorMessage("Connection error. Please check your network.");
-      }
-    }
-  }, []);
+    void apiFetch<Shop[]>("/registry/shops", { skipAuth: true })
+      .then(applyShopsSuccess)
+      .catch(applyShopsError);
+  }, [applyShopsSuccess, applyShopsError]);
 
   useEffect(() => {
-    fetchShops();
-  }, [fetchShops]);
+    let cancelled = false;
+    void apiFetch<Shop[]>("/registry/shops", { skipAuth: true })
+      .then((data) => {
+        if (!cancelled) applyShopsSuccess(data);
+      })
+      .catch((err) => {
+        if (!cancelled) applyShopsError(err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyShopsSuccess, applyShopsError]);
 
   function selectShop(slug: string) {
     localStorage.setItem("employee_recent_shop", slug);

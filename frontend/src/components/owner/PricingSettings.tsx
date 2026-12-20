@@ -2,7 +2,13 @@
 
 import React, { useState, useEffect } from "react";
 import { DollarSign, Edit2, Check, X, AlertCircle } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, isApiError } from "@/lib/api";
+
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (isApiError(err) && err.detail) return err.detail;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
 
 interface PricingSettings {
   id: number;
@@ -39,9 +45,9 @@ export function PricingSettings({ slug }: PricingSettingsProps) {
       const data = await apiFetch<PricingSettings>(`/s/${slug}/owner/cab/pricing`);
       setPricing(data);
       setNewRate(data.per_mile_rate.toString());
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Error fetching pricing:", err);
-      setError(err.detail || "Failed to load pricing");
+      setError(extractErrorMessage(err, "Failed to load pricing"));
     } finally {
       setLoading(false);
     }
@@ -73,9 +79,9 @@ export function PricingSettings({ slug }: PricingSettingsProps) {
       setEditing(false);
       setSuccess(true);
       setTimeout(() => setSuccess(false), 3000);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Error updating pricing:", err);
-      setError(err.detail || "Failed to update pricing");
+      setError(extractErrorMessage(err, "Failed to update pricing"));
     } finally {
       setSaving(false);
     }

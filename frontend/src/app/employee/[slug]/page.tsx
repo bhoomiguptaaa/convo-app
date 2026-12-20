@@ -46,6 +46,24 @@ type CustomerPreferences = {
   preferred_style_image_url?: string | null;
 };
 
+type CustomerBookingPreferences = {
+  is_preferred_stylist: boolean;
+  visits_with_stylist: number;
+  total_visits_to_shop: number;
+  preferred_style_text?: string | null;
+  preferred_style_image_url?: string | null;
+  booking_preferred_style_text?: string | null;
+  booking_preferred_style_image_url?: string | null;
+};
+
+type CustomerPreferencesResponse = {
+  customer_name: string;
+  customer_email?: string | null;
+  customer_phone?: string | null;
+  has_preferences: boolean;
+  preferences?: CustomerBookingPreferences | null;
+};
+
 type ScheduleBooking = {
   id: string;
   service_name: string;
@@ -141,7 +159,7 @@ export default function ShopScopedEmployeePage() {
 
   // Customer preferences modal
   const [showPreferences, setShowPreferences] = useState<string | null>(null);
-  const [preferencesData, setPreferencesData] = useState<any>(null);
+  const [preferencesData, setPreferencesData] = useState<CustomerPreferencesResponse | null>(null);
   const [preferencesLoading, setPreferencesLoading] = useState(false);
 
   // Time off state
@@ -646,7 +664,7 @@ export default function ShopScopedEmployeePage() {
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold text-white flex items-center gap-2">
               <Clock className="w-5 h-5 text-[#00d4ff]" />
-              Today's Schedule
+              Today&apos;s Schedule
             </h2>
             {scheduleLoading && <Loader2 className="w-5 h-5 text-[#00d4ff] animate-spin" />}
           </div>
@@ -765,7 +783,7 @@ export default function ShopScopedEmployeePage() {
                             </div>
                             {booking.customer_preferences.preferred_style_text && (
                               <p className="text-xs text-gray-400 mt-1 truncate">
-                                "{booking.customer_preferences.preferred_style_text}"
+                                &quot;{booking.customer_preferences.preferred_style_text}&quot;
                               </p>
                             )}
                           </div>
@@ -1136,7 +1154,7 @@ export default function ShopScopedEmployeePage() {
                             <div className="mb-2">
                               <span className="text-xs text-gray-500">This booking:</span>
                               <p className="text-sm text-gray-400">
-                                "{preferencesData.preferences.booking_preferred_style_text}"
+                                &quot;{preferencesData.preferences.booking_preferred_style_text}&quot;
                               </p>
                             </div>
                           )}
@@ -1146,7 +1164,7 @@ export default function ShopScopedEmployeePage() {
                               <div>
                                 <span className="text-xs text-gray-500">Saved preference:</span>
                                 <p className="text-sm text-gray-400">
-                                  "{preferencesData.preferences.preferred_style_text}"
+                                  &quot;{preferencesData.preferences.preferred_style_text}&quot;
                                 </p>
                               </div>
                             )}
@@ -1162,8 +1180,8 @@ export default function ShopScopedEmployeePage() {
                           </h4>
                           <img
                             src={
-                              preferencesData.preferences.booking_preferred_style_image_url ||
-                              preferencesData.preferences.preferred_style_image_url
+                              (preferencesData.preferences.booking_preferred_style_image_url ||
+                              preferencesData.preferences.preferred_style_image_url) ?? undefined
                             }
                             alt="Style reference"
                             className="w-full rounded-lg max-h-64 object-cover"

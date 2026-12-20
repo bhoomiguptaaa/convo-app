@@ -72,7 +72,7 @@ function WelcomeStep({ shop, onNext, onSkipAll }: WelcomeStepProps) {
         Welcome to {shop?.name || "Your Shop"}!
       </h1>
       <p className="text-gray-400 mb-8">
-        Let's set up your shop in just a few steps. You can add services and staff
+        Let&apos;s set up your shop in just a few steps. You can add services and staff
         now, or skip and do it later through the dashboard.
       </p>
 
@@ -102,7 +102,7 @@ function WelcomeStep({ shop, onNext, onSkipAll }: WelcomeStepProps) {
           onClick={onNext}
           className="w-full py-3 rounded-xl btn-neon text-sm font-medium flex items-center justify-center gap-2"
         >
-          Let's Get Started
+          Let&apos;s Get Started
           <ArrowRight className="w-4 h-4" />
         </button>
         <button
@@ -583,7 +583,7 @@ function CompleteStep({ slug, servicesCount, staffCount }: CompleteStepProps) {
         <Check className="w-10 h-10 text-white" />
       </div>
 
-      <h2 className="text-3xl font-bold text-white mb-3">You're All Set!</h2>
+      <h2 className="text-3xl font-bold text-white mb-3">You&apos;re All Set!</h2>
       <p className="text-gray-400 mb-8">
         Your shop is ready to go. Head to your dashboard to start managing bookings
         with AI-powered assistance.

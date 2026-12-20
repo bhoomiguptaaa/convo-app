@@ -93,7 +93,7 @@ export function PromosTab({
           <div className="text-xs text-gray-500 text-center py-8">
             No promotions configured yet.
             <br />
-            <span className="text-[#ec4899]">Click "Add" to create one!</span>
+            <span className="text-[#ec4899]">Click &quot;Add&quot; to create one!</span>
           </div>
         )}
         {promos.map((promo) => (

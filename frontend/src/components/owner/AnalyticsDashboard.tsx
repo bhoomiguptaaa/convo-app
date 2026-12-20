@@ -438,7 +438,7 @@ export function AnalyticsDashboard({
 
             {!aiInsights && !aiLoading && !aiError && (
               <p className="text-xs text-gray-500 text-center py-4">
-                Click "Generate Insights" to get AI-powered analysis of your business
+                Click &quot;Generate Insights&quot; to get AI-powered analysis of your business
                 data.
               </p>
             )}
