@@ -73,11 +73,10 @@ TWILIO_FROM_NUMBER=
 
 ### 1.5 Run Database Migrations
 
-Fresh local development databases also auto-create core tables and seed initial data on Uvicorn startup (`Base.metadata.create_all`). When upgrading an existing database or applying all numbered SQL migrations (`001`–`015`) from `Backend/migrations/`:
+Fresh local development databases auto-initialize `000`–`015` when starting the Docker Compose `pgvector/pgvector:pg16` service, and Uvicorn also creates core tables and seeds initial data on startup (`Base.metadata.create_all`). When initializing or upgrading an external database manually from `Backend/migrations/` (`000`–`015`):
 
 ```bash
-# Run all migrations (001-015) in order from Backend/
-# Note: 001_add_pgvector_chunks.sql requires pgvector (skip 001 on plain postgres:16-alpine when ENABLE_EMBEDDINGS=false)
+# Run all migrations (000-015) in order from Backend/ (requires pgvector for 001_add_pgvector_chunks.sql)
 for f in migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
 ```
 

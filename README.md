@@ -69,12 +69,12 @@ A customer who starts in WhatsApp, calls back later, and confirms via ChatGPT wi
 
 | Workflow | Module | Model | What it does |
 |---|---|---|---|
-| **Customer chat** | `chat.py` (890 LOC) | gpt-4o-mini | Structured action dispatch: service selection, slot holding, booking confirmation, promo injection, style preference capture |
+| **Customer chat** | `chat.py` | gpt-4o-mini | Structured action dispatch: service selection, slot holding, booking confirmation, promo injection, style preference capture |
 | **Owner chat** | `owner_chat.py` + `owner_actions.py` | gpt-4o-mini | Natural-language management — create/edit services, modify schedules, manage promos, lookup customers |
 | **Call summarization** | `call_summary.py` | gpt-4o-mini | Fire-and-forget post-call task → structured JSON (customer, service, stylist, time, notes) → `call_summaries` table |
-| **RAG / semantic search** | `rag.py`, `rag_enhanced.py`, `vector_search.py` (834 LOC) | text-embedding-3-small | pgvector store, recency + relevance ranking, hallucination detection, source attribution |
-| **ChatGPT Plugin / Custom GPT** | `public_booking.py` (1,301 LOC) | gpt-4o-mini via OpenAPI | Full OpenAPI spec (`openapi_chatgpt.yaml`) exposes booking as GPT function-calling tools |
-| **RouterGPT discovery layer** | `router_gpt.py` (872 LOC) | gpt-4o-mini + geo | Global ChatGPT entry — fuzzy business search, geo-proximity ranking, shop handoff/delegation, analytics |
+| **RAG / semantic search** | `rag.py`, `rag_enhanced.py`, `vector_search.py` | text-embedding-3-small | pgvector store, recency + relevance ranking, hallucination detection, source attribution |
+| **ChatGPT Plugin / Custom GPT** | `public_booking.py` | gpt-4o-mini via OpenAPI | Full OpenAPI spec (`openapi_chatgpt.yaml`) exposes booking as GPT function-calling tools |
+| **RouterGPT discovery layer** | `router_gpt.py` | gpt-4o-mini + geo | Global ChatGPT entry — fuzzy business search, geo-proximity ranking, shop handoff/delegation, analytics |
 
 **Embeddings:** 1,536-dim vectors stored in Postgres via `pgvector 0.3.6` — no separate vector DB. Owners can semantically query "did anyone complain about hair color last week?" against months of call transcripts.
 
@@ -114,7 +114,7 @@ Every request resolves to a single `ShopContext` dataclass (frozen / immutable) 
 | Clerk JWT `org_id` | Owner/manager portal |
 | Subdomain | Scaffolded for future white-label |
 
-**No PostgreSQL RLS.** Instead, every query in the scoped router (`routes_scoped.py` — 4,529 LOC) is enforced to include `WHERE shop_id = ?` from context. Trade: less defense-in-depth, but much simpler reasoning and faster query plans.
+**No PostgreSQL RLS.** Instead, every query in the scoped router (`routes_scoped.py`) is enforced to include `WHERE shop_id = ?` from context. Trade: less defense-in-depth, but much simpler reasoning and faster query plans.
 
 **Cross-tenant model:** the `customers` table is global (by email/phone), but `customer_shop_profiles` and `customer_stylist_preferences` isolate per-shop behavior — customers can exist across multiple shops without bleeding preferences.
 
@@ -139,7 +139,7 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 | **Gender-aware fuzzy service matching** | `SequenceMatcher` alone matches "haircut" to both Men's and Women's — added a keyword-priority override layer. |
 | **Event-driven promo trigger system** | 5 lifecycle trigger points (`AT_CHAT_START`, `AFTER_EMAIL_CAPTURE`, etc.) with daily impression dedup via `(identity_key, day_bucket)` composite key. Same user same day never sees the same promo twice. |
 | **Async all the way down** | `asyncpg` + `AsyncSQLAlchemy` + `AsyncOpenAI` + `httpx`. No blocking calls in the hot path — handles concurrent voice + chat + webhooks without thread contention. |
-| **Raw SQL migrations over ORM migrations** | 15 progressive SQL files. More transparent, easier to review, avoids Alembic footguns in early-stage product. |
+| **Raw SQL migrations over ORM migrations** | 16 progressive SQL files (`000`–`015`). More transparent, easier to review, avoids Alembic footguns in early-stage product. |
 
 ---
 
@@ -163,7 +163,7 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 | HTTP client | httpx (async) | 0.27.2 |
 | Email | Resend API | — |
 | Geocoding | Google Maps API + DB cache | — |
-| Testing | pytest + pytest-asyncio (13 test modules) | — |
+| Testing | pytest + pytest-asyncio (12 test suites) | — |
 
 ### Frontend
 
@@ -178,46 +178,44 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 
 ### Infrastructure
 
-- Docker Compose (local Postgres 16-alpine)
-- Vercel (Next.js deployment)
+- Docker Compose (`pgvector/pgvector:pg16`, FastAPI backend, Next.js frontend)
+- Vercel-compatible Next.js frontend
 - 12-factor env config via Pydantic Settings
-- Self-hosted backend (FastAPI + Uvicorn)
+- Containerized backend (FastAPI + Uvicorn)
 
 ---
 
 ## Architecture (high-level)
 
 ```
-backend/
-├── app/
-│   ├── main.py                    ← 50+ global routes (public, health, webhooks)
-│   ├── routes_scoped.py           ← 30+ tenant-scoped routes under /s/{slug}/...  (4,529 LOC)
+Backend/
+├── app/                           ← 42 Python modules (flat package layout)
+│   ├── main.py                    ← 71 global & router routes (public, health, webhooks, RouterGPT)
+│   ├── routes_scoped.py           ← 64 tenant-scoped routes under /s/{slug}/...
+│   ├── core/                      ← Settings, async DB engine, request context, response helpers
 │   ├── tenancy/                   ← ShopContext + 5 resolution strategies
-│   ├── services/                  ← 36 Python modules, one concern per file
-│   │   ├── chat.py                ← Customer chat (890 LOC)
-│   │   ├── owner_chat.py
-│   │   ├── owner_actions.py
-│   │   ├── voice.py               ← Voice IVR state machine
-│   │   ├── call_summary.py        ← Post-call summarization
-│   │   ├── rag.py / rag_enhanced.py / vector_search.py (834 LOC)
-│   │   ├── public_booking.py      ← ChatGPT Plugin (1,301 LOC)
-│   │   ├── router_gpt.py          ← RouterGPT discovery (872 LOC)
-│   │   ├── cab_booking.py         ← Cab vertical
-│   │   ├── whatsapp.py            ← WhatsApp dispatch
-│   │   └── ...
-│   └── db/
-│       └── 24 tables, 15 raw SQL migrations
-└── tests/
-    └── 13 test modules
+│   ├── models.py / cab_models.py / vector_models.py
+│   ├── chat.py                    ← Customer chat
+│   ├── owner_chat.py / owner_actions.py
+│   ├── voice.py                   ← Voice IVR state machine
+│   ├── call_summary.py            ← Post-call summarization
+│   ├── rag.py / rag_enhanced.py / vector_search.py
+│   ├── public_booking.py          ← ChatGPT Plugin endpoints
+│   ├── router_gpt.py              ← RouterGPT discovery & handoff
+│   ├── cab_booking.py             ← Cab vertical
+│   ├── whatsapp.py                ← WhatsApp dispatch
+│   └── ...
+├── migrations/                    ← 16 SQL migrations (000_init.sql–015_add_completed_status.sql), 28 tables
+└── tests/                         ← 12 test_*.py suites (123 DB-free unit tests + Postgres integration tests)
 
 frontend/
 ├── src/
-│   ├── app/                       ← 6 Next.js App Router pages
-│   ├── components/                ← 40+ React components
+│   ├── app/                       ← 14 Next.js App Router pages
+│   ├── components/                ← 19 React components (21 files incl. barrel exports)
 │   ├── hooks/                     ← 9 custom hooks
 │   └── lib/
-│       ├── api.client.ts          ← Browser-facing API
-│       └── api.server.ts          ← Server-component API (Edge-ready)
+│       ├── api.ts / api.client.ts ← Browser-facing & proxy API helpers
+│       └── api.server.ts          ← Server-component API helper
 ```
 
 ---
@@ -226,19 +224,19 @@ frontend/
 
 | Dimension | Count |
 |---|---|
-| Python modules | **36** |
-| Backend LOC | **~28,500** |
-| API endpoints | **138+** |
-| Database tables | **24** |
-| DB migrations (raw SQL) | **15** |
-| React components | **40+** |
+| Python modules | **42** |
+| Backend LOC | **~27,600** |
+| API endpoints | **135** (unique routes) |
+| Database tables | **28** (25 core ORM + `embedded_chunks`, `geocoding_cache`, `schema_migrations`) |
+| DB migrations (raw SQL) | **16** (`000`–`015`) |
+| React components | **19** (`21` files incl. barrel exports) |
 | Custom React hooks | **9** |
-| Frontend pages | **6** |
+| Frontend pages | **14** |
 | Voice IVR stages | **7** |
 | LLM integration points | **6 distinct workflows** |
 | Promo trigger lifecycle points | **5** |
 | Shop resolution methods | **5** |
-| Test modules | **13** |
+| Test suites | **12** (`123` DB-free unit tests + Postgres integration suites) |
 | External API integrations | **5** (OpenAI, Twilio, Google Maps, Clerk, Resend) |
 
 ---
@@ -257,29 +255,46 @@ frontend/
 
 ## Quick Start
 
-### Prerequisites
-- Python 3.11+
-- Node.js 20+
-- Docker (for Postgres 16)
-- API keys: OpenAI, Twilio, Clerk, Google Maps, Resend
+### Option A: One-Command Docker Compose (Recommended)
 
-### Backend
+**Prerequisites:** Docker and Docker Compose.
 
 ```bash
-# Start local Postgres 16 from the repo root (docker-compose.yml uses plain postgres:16-alpine)
-docker compose up -d
+# Optional for local boot (required for OpenAI, Clerk auth, Twilio, Resend, or Google Maps)
+cp Backend/.env.example Backend/.env
+cp frontend/.env.example frontend/.env.local
+
+# Start PostgreSQL 16 + pgvector (runs migrations 000–015), FastAPI backend, and Next.js frontend
+docker compose up --build
+```
+
+- **Frontend:** `http://localhost:3000` (runs Next.js in dev mode using Clerk Keyless Mode when Clerk keys are blank)
+- **Backend API & Docs:** `http://localhost:8000` (`/health`, `/docs`)
+- **Database:** `pgvector/pgvector:pg16` exposed on `localhost:55432`, automatically initialized with `Backend/migrations/000_init.sql`–`015_add_completed_status.sql`
+
+> **Production frontend build:** `frontend/Dockerfile` includes a `builder`/`runner` target (`target: runner`) for `next build` + `next start`, which requires `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` at build time and runtime Clerk keys (`CLERK_SECRET_KEY`).
+
+### Option B: Manual Local Development
+
+**Prerequisites:** Python 3.12+, Node.js 20+, and PostgreSQL 16 with `pgvector` (or `docker compose up -d db`).
+
+#### Backend
+
+```bash
+# Start local Postgres 16 + pgvector from the repo root
+docker compose up -d db
 
 cd Backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# Run dev server (fresh databases auto-create core tables and seed data on startup)
+# Run dev server (fresh databases also auto-create core tables and seed initial data on startup)
 uvicorn app.main:app --reload --port 8000
 ```
 
-> **Database migrations:** Fresh local databases auto-create core tables and seed initial data on first Uvicorn startup. Incremental SQL migrations live in `Backend/migrations/` (`001`–`015`) and can be applied via `psql` when upgrading an existing database or enabling `pgvector` embeddings (`docker-compose.yml` runs plain `postgres:16-alpine` without `pgvector`).
+> **Database migrations:** The `db` service auto-applies `Backend/migrations/000_init.sql`–`015_add_completed_status.sql` on first boot. For external PostgreSQL instances, apply the 16 SQL files via `psql` (`for f in migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done`).
 
-### Frontend
+#### Frontend
 
 ```bash
 cd frontend
@@ -290,8 +305,8 @@ npm run dev
 
 ### Environment
 
-Copy `Backend/.env.example` → `Backend/.env`, and copy `frontend/.env.example` → `frontend/.env.local`. Required/core vars include:
-`OPENAI_API_KEY`, `DATABASE_URL`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `CLERK_SECRET_KEY`, `CLERK_FRONTEND_API`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `GOOGLE_MAPS_API_KEY`, `RESEND_API_KEY`.
+Copying `Backend/.env.example` → `Backend/.env` and `frontend/.env.example` → `frontend/.env.local` is optional for initial local boot with Docker Compose (`env_file` entries have `required: false`) and required when enabling external integrations:
+`OPENAI_API_KEY`, `DATABASE_URL`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `CLERK_SECRET_KEY`, `CLERK_FRONTEND_API`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `GOOGLE_MAPS_API_KEY`, `RESEND_API_KEY`.
 
 ---
 
