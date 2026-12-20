@@ -679,8 +679,8 @@ async def search_by_location(
             category=request.category,
             results_count=len(final_results),
             request=req,  # Pass FastAPI request for IP/user-agent
+            commit=True,
         )
-        await session.commit()
     except Exception as e:
         logger.error(f"[ANALYTICS] Failed to track search: {e}")
         # Don't fail the request if analytics fails
@@ -815,8 +815,8 @@ async def delegate_to_shop(
             shop_longitude=shop.longitude,
             intent=intent,
             request=req,  # Pass FastAPI request for IP/user-agent
+            commit=True,
         )
-        await session.commit()
     except Exception as e:
         logger.error(f"[ANALYTICS] Failed to track delegation: {e}")
         # Don't fail the request if analytics fails

@@ -52,7 +52,8 @@ async def track_search(
     results_count: int,
     category: Optional[str] = None,
     request: Optional[Request] = None,
-    success: bool = True
+    success: bool = True,
+    commit: bool = False,
 ):
     """
     Track a location search event.
@@ -67,6 +68,7 @@ async def track_search(
         category: Optional category filter
         request: Optional FastAPI request for IP/user agent
         success: Whether search succeeded
+        commit: Whether to commit the session after adding the record
     """
     try:
         analytics = RouterAnalytics(
@@ -86,13 +88,16 @@ async def track_search(
             analytics.referrer = request.headers.get("Referer")
         
         session.add(analytics)
-        await session.commit()
+        await session.flush()
+        if commit:
+            await session.commit()
         
         logger.debug(f"[ANALYTICS] Tracked search: session={session_id}, results={results_count}")
         
     except Exception as e:
         logger.error(f"[ANALYTICS] Failed to track search: {e}")
-        await session.rollback()
+        if commit:
+            await session.rollback()
 
 
 async def track_delegation(
@@ -106,7 +111,8 @@ async def track_delegation(
     shop_latitude: Optional[float] = None,
     shop_longitude: Optional[float] = None,
     request: Optional[Request] = None,
-    success: bool = True
+    success: bool = True,
+    commit: bool = False,
 ):
     """
     Track a delegation event.
@@ -123,6 +129,7 @@ async def track_delegation(
         shop_longitude: Shop's longitude (if available)
         request: Optional FastAPI request for IP/user agent
         success: Whether delegation succeeded
+        commit: Whether to commit the session after adding the record
     """
     try:
         # Calculate distance if both locations available
@@ -150,7 +157,9 @@ async def track_delegation(
             analytics.referrer = request.headers.get("Referer")
         
         session.add(analytics)
-        await session.commit()
+        await session.flush()
+        if commit:
+            await session.commit()
         
         logger.debug(
             f"[ANALYTICS] Tracked delegation: session={session_id}, "
@@ -159,7 +168,8 @@ async def track_delegation(
         
     except Exception as e:
         logger.error(f"[ANALYTICS] Failed to track delegation: {e}")
-        await session.rollback()
+        if commit:
+            await session.rollback()
 
 
 async def track_booking_complete(

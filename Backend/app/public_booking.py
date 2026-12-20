@@ -721,6 +721,7 @@ async def check_availability(
         # Get existing bookings
         booking_result = await session.execute(
             select(Booking).where(
+                Booking.shop_id == ctx.shop_id,
                 Booking.stylist_id == stylist.id,
                 Booking.end_at_utc > day_start_utc,
                 Booking.start_at_utc < day_end_utc,
@@ -938,6 +939,7 @@ async def create_booking_quote(
     # Check for conflicts (existing bookings)
     result = await session.execute(
         select(Booking).where(
+            Booking.shop_id == ctx.shop_id,
             Booking.stylist_id == stylist.id,
             Booking.end_at_utc > start_at_utc,
             Booking.start_at_utc < end_at_utc,
@@ -1102,6 +1104,7 @@ async def confirm_booking_quote(
     # Re-check for conflicts (slot may have been taken)
     result = await session.execute(
         select(Booking).where(
+            Booking.shop_id == quote.shop_id,
             Booking.stylist_id == quote.stylist_id,
             Booking.end_at_utc > quote.start_at_utc,
             Booking.start_at_utc < quote.end_at_utc,

@@ -9,6 +9,7 @@ from decimal import Decimal
 from unittest.mock import patch, MagicMock, AsyncMock
 import httpx
 
+from app import cab_distance
 from app.cab_distance import (
     get_route_metrics,
     get_route_metrics_mock,
@@ -119,7 +120,7 @@ async def test_get_route_metrics_success():
     mock_response.json.return_value = MOCK_SUCCESS_RESPONSE
     mock_response.raise_for_status = MagicMock()
     
-    with patch.dict('os.environ', {'GOOGLE_MAPS_API_KEY': 'test-key'}):
+    with patch.object(cab_distance.settings, "google_maps_api_key", "test-key"):
         with patch('httpx.AsyncClient') as mock_client:
             mock_instance = AsyncMock()
             mock_instance.get.return_value = mock_response
@@ -142,12 +143,7 @@ async def test_get_route_metrics_success():
 async def test_get_route_metrics_no_api_key():
     """Test error when API key is missing."""
     
-    with patch.dict('os.environ', {}, clear=True):
-        # Ensure GOOGLE_MAPS_API_KEY is not set
-        import os
-        if 'GOOGLE_MAPS_API_KEY' in os.environ:
-            del os.environ['GOOGLE_MAPS_API_KEY']
-        
+    with patch.object(cab_distance.settings, "google_maps_api_key", None):
         with pytest.raises(RouteError) as exc_info:
             await get_route_metrics("Origin", "Destination")
         
@@ -158,7 +154,7 @@ async def test_get_route_metrics_no_api_key():
 async def test_get_route_metrics_invalid_pickup():
     """Test error with empty pickup location."""
     
-    with patch.dict('os.environ', {'GOOGLE_MAPS_API_KEY': 'test-key'}):
+    with patch.object(cab_distance.settings, "google_maps_api_key", "test-key"):
         with pytest.raises(RouteError) as exc_info:
             await get_route_metrics("", "Destination")
         
@@ -169,7 +165,7 @@ async def test_get_route_metrics_invalid_pickup():
 async def test_get_route_metrics_invalid_drop():
     """Test error with empty drop location."""
     
-    with patch.dict('os.environ', {'GOOGLE_MAPS_API_KEY': 'test-key'}):
+    with patch.object(cab_distance.settings, "google_maps_api_key", "test-key"):
         with pytest.raises(RouteError) as exc_info:
             await get_route_metrics("Origin", "   ")
         
@@ -184,7 +180,7 @@ async def test_get_route_metrics_location_not_found():
     mock_response.json.return_value = MOCK_NOT_FOUND_RESPONSE
     mock_response.raise_for_status = MagicMock()
     
-    with patch.dict('os.environ', {'GOOGLE_MAPS_API_KEY': 'test-key'}):
+    with patch.object(cab_distance.settings, "google_maps_api_key", "test-key"):
         with patch('httpx.AsyncClient') as mock_client:
             mock_instance = AsyncMock()
             mock_instance.get.return_value = mock_response
@@ -206,7 +202,7 @@ async def test_get_route_metrics_api_error():
     mock_response.json.return_value = MOCK_API_ERROR_RESPONSE
     mock_response.raise_for_status = MagicMock()
     
-    with patch.dict('os.environ', {'GOOGLE_MAPS_API_KEY': 'test-key'}):
+    with patch.object(cab_distance.settings, "google_maps_api_key", "test-key"):
         with patch('httpx.AsyncClient') as mock_client:
             mock_instance = AsyncMock()
             mock_instance.get.return_value = mock_response

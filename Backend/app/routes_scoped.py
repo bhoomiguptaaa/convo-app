@@ -1329,7 +1329,7 @@ async def scoped_reschedule_booking(
     
     # Get service duration
     service_result = await session.execute(
-        select(Service).where(Service.id == booking.service_id)
+        select(Service).where(Service.id == booking.service_id, Service.shop_id == ctx.shop_id)
     )
     service = service_result.scalar_one_or_none()
     duration_minutes = service.duration_minutes if service else 30
