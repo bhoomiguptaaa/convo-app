@@ -1,0 +1,200 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend-unit-and-static:
+    name: Backend Static & Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r Backend/requirements.txt
+
+      - name: Compile-check Python sources and tests
+        run: python -B -m compileall -q Backend/app Backend/tests
+
+      - name: Run multi-tenancy static check (fail on HIGH/CRITICAL)
+        run: python3 -B scripts/check_tenant_scoping.py --strict
+
+      - name: Run DB-free backend unit tests
+        working-directory: Backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://localhost:5432/convo_test
+          OPENAI_API_KEY: ci-placeholder-key
+          EMBEDDINGS_ENABLED: "false"
+        run: |
+          pytest -v \
+            tests/test_cab_distance.py \
+            tests/test_cab_pricing.py \
+            tests/test_embeddings_disabled.py \
+            tests/test_extract_stylist.py \
+            tests/test_phase3_bugfixes.py \
+            tests/test_phase4_routing.py \
+            tests/test_phase5_routergpt.py \
+            tests/test_promos.py \
+            tests/test_public_booking_api_key.py \
+            tests/test_rag_smoke.py \
+            tests/test_tenant_isolation.py::TestShopContext \
+            tests/test_tenant_isolation.py::TestQueryScoping
+
+  backend-db-integration:
+    name: Backend Migrations & DB Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: convo
+          POSTGRES_PASSWORD: convo
+          POSTGRES_DB: convo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U convo -d convo_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r Backend/requirements.txt
+
+      - name: Ensure PostgreSQL client is available
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql-client
+          fi
+
+      - name: Apply SQL migrations (000 through 016)
+        env:
+          PGPASSWORD: convo
+        run: |
+          while IFS= read -r migration_file; do
+            echo "Applying ${migration_file}..."
+            psql -h localhost -U convo -d convo_test -v ON_ERROR_STOP=1 -f "${migration_file}"
+          done < <(find Backend/migrations -maxdepth 1 -name '*.sql' | LC_ALL=C sort)
+
+      - name: Verify pgvector extension and core tables
+        env:
+          PGPASSWORD: convo
+        run: |
+          psql -h localhost -U convo -d convo_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') THEN
+              RAISE EXCEPTION 'pgvector extension is not enabled';
+            END IF;
+            IF to_regclass('public.shops') IS NULL
+               OR to_regclass('public.services') IS NULL
+               OR to_regclass('public.stylists') IS NULL
+               OR to_regclass('public.bookings') IS NULL
+               OR to_regclass('public.shop_members') IS NULL
+               OR to_regclass('public.audit_logs') IS NULL
+               OR to_regclass('public.cab_bookings') IS NULL
+               OR to_regclass('public.router_analytics') IS NULL
+               OR to_regclass('public.schema_migrations') IS NULL THEN
+              RAISE EXCEPTION 'One or more expected core tables are missing';
+            END IF;
+          END
+          $$;
+          SQL
+
+      - name: Run DB-backed backend integration tests
+        working-directory: Backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://convo:convo@localhost:5432/convo_test
+          OPENAI_API_KEY: ci-placeholder-key
+          EMBEDDINGS_ENABLED: "false"
+        run: |
+          pytest -v \
+            tests/test_phase6_onboarding.py \
+            tests/test_phase7_security.py \
+            tests/test_tenant_isolation.py
+
+  frontend:
+    name: Frontend Typecheck, Lint & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run TypeScript typecheck
+        working-directory: frontend
+        run: npx tsc --noEmit
+
+      - name: Run ESLint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Run Next.js production build
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_API_BASE: http://localhost:8000
+          # Syntactically valid Clerk test publishable key placeholder for static prerendering when repository secret is unset
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || 'pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk' }}
+        run: npm run build
+
+  docker-build:
+    name: Docker Compose Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config -q
+
+      - name: Build backend and frontend images
+        run: docker compose build

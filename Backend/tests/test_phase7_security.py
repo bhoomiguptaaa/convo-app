@@ -13,11 +13,45 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.chat import ChatResponse
 from app.models import Shop, ShopMember, ShopMemberRole, AuditLog
+from app.owner_chat import OwnerChatResponse
+
+
+def _bearer_headers(user_id: str) -> dict[str, str]:
+    """Build Authorization Bearer header matching the mocked Clerk verifier."""
+    return {"Authorization": f"Bearer test-jwt-{user_id}"}
+
+
+@pytest.fixture
+def mock_clerk_auth(monkeypatch):
+    """Mock Clerk token verification cleanly without hitting remote JWKS."""
+    def _fake_verify_clerk_token(token: str) -> dict[str, str]:
+        if token.startswith("test-jwt-"):
+            sub = token.removeprefix("test-jwt-").strip()
+            if sub:
+                return {"sub": sub}
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+    monkeypatch.setattr("app.clerk_auth.verify_clerk_token", _fake_verify_clerk_token)
+
+
+@pytest.fixture
+def mock_chat_ai(monkeypatch):
+    """Stub AI chat handlers so security tests never call OpenAI over the network."""
+    async def _fake_owner_chat(*args, **kwargs):
+        return OwnerChatResponse(reply="Mocked owner reply")
+
+    async def _fake_customer_chat(*args, **kwargs):
+        return ChatResponse(reply="Mocked customer reply")
+
+    monkeypatch.setattr("app.routes_scoped.owner_chat_with_ai", _fake_owner_chat)
+    monkeypatch.setattr("app.routes_scoped.chat_with_ai", _fake_customer_chat)
 
 
 # ============================================================================
@@ -84,7 +118,7 @@ async def employee_member(async_session: AsyncSession, test_shop: Shop) -> ShopM
 @pytest.mark.asyncio
 async def test_owner_chat_missing_auth_header(client: AsyncClient, test_shop: Shop):
     """
-    Test: /s/{slug}/owner/chat without X-User-Id => 401 Unauthorized
+    Test: /s/{slug}/owner/chat without Authorization header => 401 Unauthorized
     """
     response = await client.post(
         f"/s/{test_shop.slug}/owner/chat",
@@ -100,14 +134,14 @@ async def test_owner_chat_missing_auth_header(client: AsyncClient, test_shop: Sh
 @pytest.mark.asyncio
 async def test_owner_chat_empty_auth_header(client: AsyncClient, test_shop: Shop):
     """
-    Test: /s/{slug}/owner/chat with empty X-User-Id => 401 Unauthorized
+    Test: /s/{slug}/owner/chat with empty Authorization header => 401 Unauthorized
     """
     response = await client.post(
         f"/s/{test_shop.slug}/owner/chat",
         json={
             "messages": [{"role": "user", "content": "Show services"}]
         },
-        headers={"X-User-Id": ""},
+        headers={"Authorization": ""},
     )
     
     assert response.status_code == 401
@@ -115,18 +149,60 @@ async def test_owner_chat_empty_auth_header(client: AsyncClient, test_shop: Shop
 
 
 @pytest.mark.asyncio
-async def test_owner_chat_whitespace_auth_header(client: AsyncClient, test_shop: Shop):
+async def test_owner_chat_invalid_auth_header_format(client: AsyncClient, test_shop: Shop):
     """
-    Test: /s/{slug}/owner/chat with whitespace-only X-User-Id => 401 Unauthorized
+    Test: /s/{slug}/owner/chat with non-Bearer/whitespace Authorization header => 401 Unauthorized
     """
     response = await client.post(
         f"/s/{test_shop.slug}/owner/chat",
         json={
             "messages": [{"role": "user", "content": "Show services"}]
         },
-        headers={"X-User-Id": "   "},
+        headers={"Authorization": "   "},
     )
     
+    assert response.status_code == 401
+    assert "Bearer" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_owner_chat_invalid_jwt_rejected(
+    client: AsyncClient,
+    test_shop: Shop,
+    mock_clerk_auth,
+):
+    """
+    Test: /s/{slug}/owner/chat with invalid Bearer token => 401 Unauthorized
+    """
+    response = await client.post(
+        f"/s/{test_shop.slug}/owner/chat",
+        json={
+            "messages": [{"role": "user", "content": "Show services"}]
+        },
+        headers={"Authorization": "Bearer invalid-token"},
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_owner_chat_legacy_x_user_id_rejected(
+    client: AsyncClient,
+    test_shop: Shop,
+    owner_member: ShopMember,
+):
+    """
+    Regression test: Sending only legacy X-User-Id header (even for an OWNER)
+    without a valid Bearer JWT must be rejected with 401 Unauthorized.
+    """
+    response = await client.post(
+        f"/s/{test_shop.slug}/owner/chat",
+        json={
+            "messages": [{"role": "user", "content": "Show services"}]
+        },
+        headers={"X-User-Id": owner_member.user_id},
+    )
+
     assert response.status_code == 401
     assert "Authentication required" in response.json()["detail"]
 
@@ -136,16 +212,20 @@ async def test_owner_chat_whitespace_auth_header(client: AsyncClient, test_shop:
 # ============================================================================
 
 @pytest.mark.asyncio
-async def test_owner_chat_non_member_forbidden(client: AsyncClient, test_shop: Shop):
+async def test_owner_chat_non_member_forbidden(
+    client: AsyncClient,
+    test_shop: Shop,
+    mock_clerk_auth,
+):
     """
-    Test: /s/{slug}/owner/chat with X-User-Id but user is NOT a member => 403 Forbidden
+    Test: /s/{slug}/owner/chat with valid JWT but user is NOT a member => 403 Forbidden
     """
     response = await client.post(
         f"/s/{test_shop.slug}/owner/chat",
         json={
             "messages": [{"role": "user", "content": "Show services"}]
         },
-        headers={"X-User-Id": "random_user_not_a_member"},
+        headers=_bearer_headers("random_user_not_a_member"),
     )
     
     assert response.status_code == 403
@@ -156,7 +236,8 @@ async def test_owner_chat_non_member_forbidden(client: AsyncClient, test_shop: S
 async def test_owner_chat_employee_forbidden(
     client: AsyncClient, 
     test_shop: Shop, 
-    employee_member: ShopMember
+    employee_member: ShopMember,
+    mock_clerk_auth,
 ):
     """
     Test: /s/{slug}/owner/chat with EMPLOYEE role => 403 Forbidden
@@ -168,7 +249,7 @@ async def test_owner_chat_employee_forbidden(
         json={
             "messages": [{"role": "user", "content": "Show services"}]
         },
-        headers={"X-User-Id": employee_member.user_id},
+        headers=_bearer_headers(employee_member.user_id),
     )
     
     assert response.status_code == 403
@@ -180,7 +261,9 @@ async def test_owner_chat_employee_forbidden(
 async def test_owner_chat_owner_allowed(
     client: AsyncClient, 
     test_shop: Shop, 
-    owner_member: ShopMember
+    owner_member: ShopMember,
+    mock_clerk_auth,
+    mock_chat_ai,
 ):
     """
     Test: /s/{slug}/owner/chat with OWNER role => 200 OK
@@ -190,22 +273,21 @@ async def test_owner_chat_owner_allowed(
         json={
             "messages": [{"role": "user", "content": "Hello"}]
         },
-        headers={"X-User-Id": owner_member.user_id},
+        headers=_bearer_headers(owner_member.user_id),
     )
     
-    # Should get through auth/authz (may still fail if OpenAI not configured, 
-    # but we're testing that auth passes)
-    assert response.status_code in [200, 500, 502]  # Auth passed, may fail downstream
-    if response.status_code == 200:
-        data = response.json()
-        assert "reply" in data or "error" in data
+    assert response.status_code == 200
+    data = response.json()
+    assert "reply" in data
 
 
 @pytest.mark.asyncio
 async def test_owner_chat_manager_allowed(
     client: AsyncClient, 
     test_shop: Shop, 
-    manager_member: ShopMember
+    manager_member: ShopMember,
+    mock_clerk_auth,
+    mock_chat_ai,
 ):
     """
     Test: /s/{slug}/owner/chat with MANAGER role => 200 OK
@@ -215,11 +297,12 @@ async def test_owner_chat_manager_allowed(
         json={
             "messages": [{"role": "user", "content": "Hello"}]
         },
-        headers={"X-User-Id": manager_member.user_id},
+        headers=_bearer_headers(manager_member.user_id),
     )
     
-    # Should get through auth/authz
-    assert response.status_code in [200, 500, 502]  # Auth passed
+    assert response.status_code == 200
+    data = response.json()
+    assert "reply" in data
 
 
 # ============================================================================
@@ -284,7 +367,9 @@ async def test_owner_chat_creates_audit_log(
     client: AsyncClient, 
     async_session: AsyncSession,
     test_shop: Shop, 
-    owner_member: ShopMember
+    owner_member: ShopMember,
+    mock_clerk_auth,
+    mock_chat_ai,
 ):
     """
     Test: /s/{slug}/owner/chat creates audit log entry
@@ -299,27 +384,24 @@ async def test_owner_chat_creates_audit_log(
         json={
             "messages": [{"role": "user", "content": "Show me the services"}]
         },
-        headers={"X-User-Id": owner_member.user_id},
+        headers=_bearer_headers(owner_member.user_id),
     )
     
-    # Auth should pass (may fail downstream)
-    if response.status_code in [200, 500, 502]:
-        # Check audit log was created
-        audit_result = await async_session.execute(
-            select(AuditLog).where(
-                AuditLog.shop_id == test_shop.id,
-                AuditLog.action == "owner.chat",
-                AuditLog.actor_user_id == owner_member.user_id,
-            )
+    assert response.status_code == 200
+
+    audit_result = await async_session.execute(
+        select(AuditLog).where(
+            AuditLog.shop_id == test_shop.id,
+            AuditLog.action == "owner.chat",
+            AuditLog.actor_user_id == owner_member.user_id,
         )
-        audit_log = audit_result.scalar_one_or_none()
-        
-        # Note: If the AI call fails, audit log may still be created
-        # This depends on transaction handling
-        if audit_log:
-            assert audit_log.target_type == "shop"
-            assert audit_log.extra_data is not None
-            assert audit_log.extra_data["slug"] == test_shop.slug
+    )
+    audit_log = audit_result.scalar_one_or_none()
+
+    assert audit_log is not None
+    assert audit_log.target_type == "shop"
+    assert audit_log.extra_data is not None
+    assert audit_log.extra_data["slug"] == test_shop.slug
 
 
 # ============================================================================
@@ -352,7 +434,11 @@ async def test_public_endpoints_remain_public(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_chat_endpoint_public(client: AsyncClient, test_shop: Shop):
+async def test_chat_endpoint_public(
+    client: AsyncClient,
+    test_shop: Shop,
+    mock_chat_ai,
+):
     """
     Test: /s/{slug}/chat (customer chat) remains PUBLIC
     
@@ -365,9 +451,8 @@ async def test_chat_endpoint_public(client: AsyncClient, test_shop: Shop):
         },
     )
     
-    # Should not get 401 (auth not required for customer chat)
-    assert response.status_code != 401
-    # May get 200 or 500 depending on AI configuration
+    assert response.status_code == 200
+    assert "reply" in response.json()
 
 
 @pytest.mark.asyncio
@@ -384,7 +469,7 @@ async def test_services_endpoint_public(client: AsyncClient, test_shop: Shop):
 
 
 @pytest.mark.asyncio
-async def test_shop_not_found_404(client: AsyncClient):
+async def test_shop_not_found_404(client: AsyncClient, mock_clerk_auth):
     """
     Test: /s/{slug}/owner/chat with non-existent shop => 404
     """
@@ -393,7 +478,7 @@ async def test_shop_not_found_404(client: AsyncClient):
         json={
             "messages": [{"role": "user", "content": "Hello"}]
         },
-        headers={"X-User-Id": "some_user"},
+        headers=_bearer_headers("some_user"),
     )
     
     assert response.status_code == 404
@@ -439,7 +524,6 @@ async def test_assert_shop_scoped_row_success():
 async def test_assert_shop_scoped_row_failure():
     """Test assert_shop_scoped_row raises 403 when shop IDs don't match."""
     from app.auth import assert_shop_scoped_row
-    from fastapi import HTTPException
     
     with pytest.raises(HTTPException) as exc_info:
         assert_shop_scoped_row(123, 456)
