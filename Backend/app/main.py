@@ -67,6 +67,7 @@ from .routes_scoped import router as scoped_router  # Phase 4: URL-based shop ro
 from .router_gpt import router as router_gpt_router  # Phase 5: RouterGPT discovery layer
 from .onboarding import router as onboarding_router  # Phase 6: Global onboarding endpoints
 from .rate_limiter import RateLimitHeadersMiddleware  # Phase 5: Rate limiting
+from .auth import get_current_user_id, require_owner_or_manager
 
 
 settings = get_settings()
@@ -1387,7 +1388,7 @@ async def chat_endpoint(
     """
     AI-powered chat endpoint for booking appointments.
     
-    DEPRECATED: This endpoint uses legacy shop resolution (defaults to shop_id=1).
+    DEPRECATED: This endpoint uses legacy ShopContext resolution (falls back to the default shop).
     Use POST /s/{slug}/chat for multi-tenant support.
     
     This endpoint will be removed in Phase 5.
@@ -1560,12 +1561,13 @@ async def chat_endpoint(
             if trigger_point:
                 promo_response = await eligible_promo(
                     trigger_point=PromoTriggerPoint(trigger_point),
-                    shop_id=None,
+                    shop_id=ctx.shop_id,
                     email=email,
                     service_id=int(service_id) if service_id else None,
                     session_id=session_id,
                     booking_date=date_str,
                     session=session,
+                    ctx=ctx,
                 )
                 if promo_response.promo:
                     data = {"promo": promo_response.promo}
@@ -1615,15 +1617,17 @@ async def owner_chat_endpoint(
     request: OwnerChatRequest,
     session: AsyncSession = Depends(get_session),
     ctx: ShopContext = Depends(get_shop_context),
+    user_id: str = Depends(get_current_user_id),
 ):
     """
     Owner GPT chat endpoint for managing shop services and schedule.
     
-    DEPRECATED: This endpoint uses legacy shop resolution (defaults to shop_id=1).
+    DEPRECATED: This endpoint uses legacy ShopContext resolution (falls back to the default shop).
     Use POST /s/{slug}/owner/chat for multi-tenant support.
     
     This endpoint will be removed in Phase 5.
     """
+    await require_owner_or_manager(ctx, user_id, session)
     logger.warning("DEPRECATED: /owner/chat endpoint used. Migrate to /s/{slug}/owner/chat for multi-tenant support.")
     ai_response = await owner_chat_with_ai(request.messages, session, shop_id=ctx.shop_id)
     action = ai_response.action or {}
@@ -3403,6 +3407,7 @@ async def ask_with_rag(
     payload: AskRequest,
     session: AsyncSession = Depends(get_session),
     ctx: ShopContext = Depends(get_shop_context),
+    user_id: str = Depends(get_current_user_id),
 ):
     """
     Answer questions using RAG (Retrieval-Augmented Generation) with explicit citations.
@@ -3436,6 +3441,7 @@ async def ask_with_rag(
             ...
         }
     """
+    await require_owner_or_manager(ctx, user_id, session)
     from .rag import ask_with_citations
     from .vector_search import SourceType
     from datetime import datetime
@@ -3548,6 +3554,7 @@ async def enhanced_ask_with_rag(
     payload: EnhancedAskRequest,
     session: AsyncSession = Depends(get_session),
     ctx: ShopContext = Depends(get_shop_context),
+    user_id: str = Depends(get_current_user_id),
 ):
     """
     Enhanced RAG endpoint with quality improvements:
@@ -3561,6 +3568,7 @@ async def enhanced_ask_with_rag(
     All enhancements can be toggled via request parameters.
     Includes latency breakdown for observability.
     """
+    await require_owner_or_manager(ctx, user_id, session)
     from .rag_enhanced import enhanced_ask_with_citations, RAGConfig
     from .vector_search import SourceType
     from datetime import datetime
