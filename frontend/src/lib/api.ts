@@ -5,7 +5,7 @@
  * ## Architecture
  * - Uses Next.js backend proxy by default (/api/backend/...)
  * - All authenticated requests use Clerk JWT tokens
- * - NO X-User-Id header or localStorage - Clerk is the ONLY auth method
+ * - NO legacy user-ID header or localStorage auth - Clerk is the ONLY auth method
  * 
  * ## Authentication
  * - User identity comes from Clerk JWT token
@@ -409,17 +409,15 @@ export async function getStylists(slug: string): Promise<Stylist[]> {
 
 /**
  * Send a message to the owner chat endpoint.
- * Requires user authentication (auto-injected from localStorage).
+ * Requires Clerk authentication.
  */
 export async function ownerChat(
   slug: string,
-  messages: OwnerMessage[],
-  userId?: string
+  messages: OwnerMessage[]
 ): Promise<OwnerChatResponse> {
   return apiFetch<OwnerChatResponse>(`/s/${slug}/owner/chat`, {
     method: "POST",
     body: { messages },
-    ...(userId && { userId }), // Only override if explicitly provided
   });
 }
 
@@ -462,47 +460,4 @@ export function getErrorMessage(err: unknown): string {
     return err.message;
   }
   return "An unexpected error occurred.";
-}
-
-// ──────────────────────────────────────────────────────────
-// DEPRECATED: Legacy localStorage Auth Stubs
-// ──────────────────────────────────────────────────────────
-// These functions are deprecated and will be removed.
-// Authentication is now handled exclusively via Clerk JWT.
-// These stubs exist only to provide clear migration errors.
-
-/**
- * @deprecated Authentication is now via Clerk JWT only. Use useAuth() from @clerk/nextjs
- */
-export function getStoredUserId(): null {
-  if (DEBUG_LOGGING) {
-    console.warn(
-      "[DEPRECATED] getStoredUserId() is deprecated. " +
-      "Use Clerk's useAuth().userId instead. " +
-      "localStorage auth has been removed."
-    );
-  }
-  return null;
-}
-
-/**
- * @deprecated Authentication is now via Clerk JWT only. Use Clerk for user identity.
- */
-export function setStoredUserId(_userId: string): void {
-  console.warn(
-    "[DEPRECATED] setStoredUserId() is deprecated and has no effect. " +
-    "User identity is now managed by Clerk."
-  );
-}
-
-/**
- * @deprecated Authentication is now via Clerk JWT only.
- */
-export function clearStoredUserId(): void {
-  if (DEBUG_LOGGING) {
-    console.warn(
-      "[DEPRECATED] clearStoredUserId() is deprecated and has no effect. " +
-      "localStorage auth has been removed."
-    );
-  }
 }

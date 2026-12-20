@@ -95,16 +95,14 @@ async function proxyRequest(
   const targetUrl = `${backendUrl}/${path}${url.search}`;
   
   logProxy("info", `${request.method} ${targetUrl}`, { 
-    hasUserId: !!request.headers.get("x-user-id"),
     hasAuth: !!request.headers.get("authorization")
   });
   
-  // Forward headers, excluding hop-by-hop headers
+  // Forward headers, excluding hop-by-hop and legacy user-ID headers
   const headers: Record<string, string> = {};
   request.headers.forEach((value, key) => {
     const lowerKey = key.toLowerCase();
-    // Skip hop-by-hop headers but allow authorization and x-user-id
-    if (!SKIP_HEADERS.has(lowerKey)) {
+    if (!SKIP_HEADERS.has(lowerKey) && lowerKey !== "x-user-id") {
       headers[key] = value;
     }
   });

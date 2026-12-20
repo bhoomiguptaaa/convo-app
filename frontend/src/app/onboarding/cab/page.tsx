@@ -18,8 +18,6 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import {
-  createShop,
-  setStoredUserId,
   getErrorMessage,
   isApiError,
 } from "@/lib/api";
@@ -30,17 +28,13 @@ import { useApiClient } from "@/lib/clerk-api";
 // ──────────────────────────────────────────────────────────
 
 interface FormData {
-  ownerUserId: string;
   businessName: string;
-  email: string;
   phone: string;
   timezone: string;
 }
 
 const initialFormData: FormData = {
-  ownerUserId: "",
   businessName: "",
-  email: "",
   phone: "",
   timezone: "America/Phoenix",
 };
@@ -59,21 +53,15 @@ export default function CabOnboardingPage() {
   const router = useRouter();
   const { user, isLoaded } = useUser();
   const apiClient = useApiClient();
+  const ownerUserId = user?.id ?? "";
   const [formData, setFormData] = useState<FormData>(initialFormData);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Initialize form with Clerk user ID
+  // Redirect to sign-up if Clerk finished loading without an authenticated user
   useEffect(() => {
-    if (isLoaded && user) {
-      setFormData(prev => ({
-        ...prev,
-        ownerUserId: user.id, // Clerk user ID
-        email: user.primaryEmailAddress?.emailAddress || "",
-      }));
-    } else if (isLoaded && !user) {
-      // Redirect to sign-up if not logged in
+    if (isLoaded && !user) {
       router.push('/sign-up?redirect_url=' + encodeURIComponent('/onboarding/cab'));
     }
   }, [isLoaded, user, router]);
@@ -92,8 +80,8 @@ export default function CabOnboardingPage() {
     setSuccess(null);
 
     // Validate required fields
-    if (!formData.ownerUserId.trim()) {
-      setError("Owner ID is required (e.g., your email or unique identifier).");
+    if (!ownerUserId.trim()) {
+      setError("Please sign in to create a cab service.");
       return;
     }
     if (!formData.businessName.trim()) {
@@ -120,7 +108,7 @@ export default function CabOnboardingPage() {
       const shop = await apiClient.fetch<{ name: string; slug: string }>('/shops', {
         method: 'POST',
         body: JSON.stringify({
-          owner_user_id: formData.ownerUserId.trim(),
+          owner_user_id: ownerUserId.trim(),
           name: formData.businessName.trim(),
           phone_number: normalizedPhone,
           timezone: formData.timezone || "America/Phoenix",
@@ -263,14 +251,14 @@ export default function CabOnboardingPage() {
                 </label>
                 <input
                   type="text"
-                  value={formData.ownerUserId}
-                  onChange={(e) => updateField("ownerUserId", e.target.value)}
-                  placeholder="e.g., your email or unique identifier"
-                  className="w-full px-4 py-3 rounded-xl input-glass text-sm"
+                  value={ownerUserId}
+                  readOnly
+                  placeholder="Loading your account..."
+                  className="w-full px-4 py-3 rounded-xl input-glass text-sm opacity-75 cursor-not-allowed"
                   required
                 />
                 <p className="text-xs text-gray-500 mt-1">
-                  This identifies you as the owner. Use your email for easy recall.
+                  Linked to your signed-in Clerk account.
                 </p>
               </div>
 

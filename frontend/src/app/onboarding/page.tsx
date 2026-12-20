@@ -20,10 +20,9 @@ import {
   XCircle,
 } from "lucide-react";
 import {
-  createShop,
-  setStoredUserId,
   getErrorMessage,
   isApiError,
+  type Shop,
 } from "@/lib/api";
 import { useApiClient } from "@/lib/clerk-api";
 import { geocodeAddress, isValidCoordinates } from "@/lib/geocoding";
@@ -33,7 +32,6 @@ import { geocodeAddress, isValidCoordinates } from "@/lib/geocoding";
 // ──────────────────────────────────────────────────────────
 
 interface FormData {
-  ownerUserId: string;
   shopName: string;
   phone: string;
   timezone: string;
@@ -48,7 +46,6 @@ interface FormData {
 type GeocodingStatus = 'idle' | 'loading' | 'success' | 'error';
 
 const initialFormData: FormData = {
-  ownerUserId: "",
   shopName: "",
   phone: "",
   timezone: "America/Phoenix",
@@ -87,6 +84,7 @@ export default function OnboardingPage() {
   const router = useRouter();
   const { user, isLoaded } = useUser();
   const apiClient = useApiClient();
+  const ownerUserId = user?.id ?? "";
   
   const [formData, setFormData] = useState<FormData>(initialFormData);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -97,15 +95,9 @@ export default function OnboardingPage() {
   const [geocodingStatus, setGeocodingStatus] = useState<GeocodingStatus>('idle');
   const [geocodingError, setGeocodingError] = useState<string | null>(null);
 
-  // Initialize form with Clerk user ID
+  // Redirect to sign-up if Clerk finished loading without an authenticated user
   useEffect(() => {
-    if (isLoaded && user) {
-      setFormData(prev => ({
-        ...prev,
-        ownerUserId: user.id, // Clerk user ID
-      }));
-    } else if (isLoaded && !user) {
-      // Redirect to sign-up if not logged in
+    if (isLoaded && !user) {
       router.push('/sign-up');
     }
   }, [isLoaded, user, router]);
@@ -171,8 +163,8 @@ export default function OnboardingPage() {
     setSuccess(null);
 
     // Validate required fields
-    if (!formData.ownerUserId.trim()) {
-      setError("Owner ID is required.");
+    if (!ownerUserId.trim()) {
+      setError("Please sign in to create a shop.");
       return;
     }
     if (!formData.shopName.trim()) {
@@ -183,20 +175,20 @@ export default function OnboardingPage() {
     setIsSubmitting(true);
 
     try {
-      const shop = await createShop({
-        owner_user_id: formData.ownerUserId.trim(),
-        name: formData.shopName.trim(),
-        phone_number: formData.phone.trim() || undefined,
-        timezone: formData.timezone || undefined,
-        address: formData.address.trim() || undefined,
-        category: formData.category || undefined,
-        // Phase 3: Include geocoded coordinates
-        latitude: formData.latitude,
-        longitude: formData.longitude,
+      const shop = await apiClient.fetch<Shop>('/shops', {
+        method: 'POST',
+        body: JSON.stringify({
+          owner_user_id: ownerUserId.trim(),
+          name: formData.shopName.trim(),
+          phone_number: formData.phone.trim() || undefined,
+          timezone: formData.timezone || undefined,
+          address: formData.address.trim() || undefined,
+          category: formData.category || undefined,
+          // Phase 3: Include geocoded coordinates
+          latitude: formData.latitude,
+          longitude: formData.longitude,
+        }),
       });
-
-      // Store the owner user ID for future API calls
-      setStoredUserId(formData.ownerUserId.trim());
 
       setSuccess(`Shop "${shop.name}" created successfully! Redirecting to setup...`);
 
@@ -293,14 +285,14 @@ export default function OnboardingPage() {
                 </label>
                 <input
                   type="text"
-                  value={formData.ownerUserId}
-                  onChange={(e) => updateField("ownerUserId", e.target.value)}
-                  placeholder="your-unique-owner-id"
-                  className="w-full px-4 py-3 rounded-xl input-glass text-sm"
+                  value={ownerUserId}
+                  readOnly
+                  placeholder="Loading your account..."
+                  className="w-full px-4 py-3 rounded-xl input-glass text-sm opacity-75 cursor-not-allowed"
                   disabled={isSubmitting}
                 />
                 <p className="text-xs text-gray-500 mt-1.5">
-                  A unique identifier for your owner account. Keep this safe!
+                  Linked to your signed-in Clerk account.
                 </p>
               </div>
 
