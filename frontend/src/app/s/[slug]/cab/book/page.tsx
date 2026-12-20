@@ -165,9 +165,9 @@ export default function CabBookPage() {
 
   if (shopLoading) {
     return (
-      <div className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
+      <main role="status" className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
         <div className="text-center">
-          <div className="spinner mb-4" />
+          <div className="spinner mb-4" aria-hidden="true" />
           <p className="text-gray-400">Loading...</p>
         </div>
         <style jsx>{`
@@ -184,24 +184,25 @@ export default function CabBookPage() {
             to { transform: rotate(360deg); }
           }
         `}</style>
-      </div>
+      </main>
     );
   }
 
   if (shopError) {
     return (
-      <div className="min-h-screen bg-[#0a0e1a] flex items-center justify-center p-4">
-        <div className="text-center">
-          <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-4" />
+      <main className="min-h-screen bg-[#0a0e1a] flex items-center justify-center p-4">
+        <div role="alert" className="text-center">
+          <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-4" aria-hidden="true" />
           <p className="text-red-400 mb-4">{shopError}</p>
           <button
+            type="button"
             onClick={() => router.push("/")}
             className="px-4 py-2 rounded-lg btn-neon text-sm"
           >
             Go Home
           </button>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -218,14 +219,14 @@ export default function CabBookPage() {
           }}
         />
 
-        <div className="max-w-lg mx-auto px-4 py-12">
+        <main className="max-w-lg mx-auto px-4 py-12">
           <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             className="text-center mb-8"
           >
             <div className="w-20 h-20 rounded-full bg-green-500/20 flex items-center justify-center mx-auto mb-4">
-              <Check className="w-10 h-10 text-green-400" />
+              <Check className="w-10 h-10 text-green-400" aria-hidden="true" />
             </div>
             <h1 className="text-2xl font-bold mb-2">Booking Confirmed!</h1>
             <p className="text-gray-400">
@@ -327,6 +328,7 @@ export default function CabBookPage() {
             className="mt-6 text-center"
           >
             <button
+              type="button"
               onClick={() => {
                 setStep("form");
                 setBookingResult(null);
@@ -338,7 +340,7 @@ export default function CabBookPage() {
               Book Another Ride
             </button>
           </motion.div>
-        </div>
+        </main>
       </div>
     );
   }
@@ -359,14 +361,16 @@ export default function CabBookPage() {
       <header className="sticky top-0 z-50 backdrop-blur-xl bg-[#0a0e1a]/80 border-b border-white/5">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 py-4 flex items-center gap-3">
           <button
+            type="button"
             onClick={() => router.push(`/s/${slug}`)}
+            aria-label="Back to shop"
             className="w-10 h-10 rounded-xl glass border border-white/10 flex items-center justify-center hover:bg-white/10 transition-colors"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
           </button>
           <div>
             <h1 className="text-lg font-bold flex items-center gap-2">
-              <Car className="w-5 h-5 text-[#00d4ff]" />
+              <Car className="w-5 h-5 text-[#00d4ff]" aria-hidden="true" />
               Book a Ride
             </h1>
             <p className="text-xs text-gray-500">{shop?.name}</p>
@@ -378,11 +382,12 @@ export default function CabBookPage() {
       <main className="max-w-2xl mx-auto px-4 sm:px-6 py-6">
         {error && (
           <motion.div
+            role="alert"
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 flex items-center gap-3"
           >
-            <AlertCircle className="w-5 h-5 flex-shrink-0" />
+            <AlertCircle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
             <span>{error}</span>
           </motion.div>
         )}
@@ -395,16 +400,17 @@ export default function CabBookPage() {
             className="glass rounded-2xl border border-white/5 p-6"
           >
             <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-              <MapPin className="w-5 h-5 text-[#00d4ff]" />
+              <MapPin className="w-5 h-5 text-[#00d4ff]" aria-hidden="true" />
               Route
             </h2>
 
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label htmlFor="cab-pickup-location" className="block text-sm font-medium mb-2">
                   Pickup Location *
                 </label>
                 <input
+                  id="cab-pickup-location"
                   type="text"
                   value={pickupLocation}
                   onChange={(e) => setPickupLocation(e.target.value)}
@@ -414,15 +420,16 @@ export default function CabBookPage() {
                 />
               </div>
 
-              <div className="flex justify-center">
+              <div className="flex justify-center" aria-hidden="true">
                 <ChevronRight className="w-5 h-5 text-gray-500 rotate-90" />
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label htmlFor="cab-dropoff-location" className="block text-sm font-medium mb-2">
                   Drop-off Location *
                 </label>
                 <input
+                  id="cab-dropoff-location"
                   type="text"
                   value={dropoffLocation}
                   onChange={(e) => setDropoffLocation(e.target.value)}
@@ -442,16 +449,17 @@ export default function CabBookPage() {
             className="glass rounded-2xl border border-white/5 p-6"
           >
             <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-              <Calendar className="w-5 h-5 text-[#00d4ff]" />
+              <Calendar className="w-5 h-5 text-[#00d4ff]" aria-hidden="true" />
               When
             </h2>
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label htmlFor="cab-pickup-date" className="block text-sm font-medium mb-2">
                   Pickup Date *
                 </label>
                 <input
+                  id="cab-pickup-date"
                   type="date"
                   value={pickupDate}
                   onChange={(e) => setPickupDate(e.target.value)}
@@ -462,10 +470,11 @@ export default function CabBookPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label htmlFor="cab-pickup-time" className="block text-sm font-medium mb-2">
                   Pickup Time *
                 </label>
                 <input
+                  id="cab-pickup-time"
                   type="time"
                   value={pickupTime}
                   onChange={(e) => setPickupTime(e.target.value)}
@@ -484,15 +493,16 @@ export default function CabBookPage() {
             className="glass rounded-2xl border border-white/5 p-6"
           >
             <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-              <Car className="w-5 h-5 text-[#00d4ff]" />
+              <Car className="w-5 h-5 text-[#00d4ff]" aria-hidden="true" />
               Vehicle Type
             </h2>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div role="group" aria-label="Vehicle type" className="grid grid-cols-3 gap-3">
               {vehicleOptions.map((option) => (
                 <button
                   key={option.value}
                   type="button"
+                  aria-pressed={vehicleType === option.value}
                   onClick={() => setVehicleType(option.value)}
                   className={`p-4 rounded-xl border transition-all ${
                     vehicleType === option.value
@@ -500,7 +510,7 @@ export default function CabBookPage() {
                       : "border-white/10 glass hover:border-white/20"
                   }`}
                 >
-                  <div className="text-2xl mb-2">{option.icon}</div>
+                  <div className="text-2xl mb-2" aria-hidden="true">{option.icon}</div>
                   <div className="font-medium">{option.label}</div>
                   <div className="text-xs text-gray-400">{option.capacity}</div>
                 </button>
@@ -516,17 +526,18 @@ export default function CabBookPage() {
             className="glass rounded-2xl border border-white/5 p-6"
           >
             <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-              <Users className="w-5 h-5 text-[#00d4ff]" />
+              <Users className="w-5 h-5 text-[#00d4ff]" aria-hidden="true" />
               Trip Details
             </h2>
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium mb-2 flex items-center gap-2">
-                  <Users className="w-4 h-4" />
+                <label htmlFor="cab-passengers" className="block text-sm font-medium mb-2 flex items-center gap-2">
+                  <Users className="w-4 h-4" aria-hidden="true" />
                   Passengers
                 </label>
                 <select
+                  id="cab-passengers"
                   value={passengers}
                   onChange={(e) => setPassengers(Number(e.target.value))}
                   className="w-full px-4 py-3 rounded-xl input-glass text-white"
@@ -540,11 +551,12 @@ export default function CabBookPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-2 flex items-center gap-2">
-                  <Briefcase className="w-4 h-4" />
+                <label htmlFor="cab-luggage" className="block text-sm font-medium mb-2 flex items-center gap-2">
+                  <Briefcase className="w-4 h-4" aria-hidden="true" />
                   Luggage
                 </label>
                 <select
+                  id="cab-luggage"
                   value={luggage}
                   onChange={(e) => setLuggage(Number(e.target.value))}
                   className="w-full px-4 py-3 rounded-xl input-glass text-white"
@@ -559,11 +571,12 @@ export default function CabBookPage() {
             </div>
 
             <div className="mt-4">
-              <label className="block text-sm font-medium mb-2 flex items-center gap-2">
-                <Plane className="w-4 h-4" />
+              <label htmlFor="cab-flight-number" className="block text-sm font-medium mb-2 flex items-center gap-2">
+                <Plane className="w-4 h-4" aria-hidden="true" />
                 Flight Number (optional)
               </label>
               <input
+                id="cab-flight-number"
                 type="text"
                 value={flightNumber}
                 onChange={(e) => setFlightNumber(e.target.value)}
@@ -584,16 +597,17 @@ export default function CabBookPage() {
             className="glass rounded-2xl border border-white/5 p-6"
           >
             <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-              <User className="w-5 h-5 text-[#00d4ff]" />
+              <User className="w-5 h-5 text-[#00d4ff]" aria-hidden="true" />
               Your Information
             </h2>
 
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label htmlFor="cab-customer-name" className="block text-sm font-medium mb-2">
                   Your Name
                 </label>
                 <input
+                  id="cab-customer-name"
                   type="text"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
@@ -604,11 +618,12 @@ export default function CabBookPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-2 flex items-center gap-2">
-                    <Mail className="w-4 h-4" />
+                  <label htmlFor="cab-customer-email" className="block text-sm font-medium mb-2 flex items-center gap-2">
+                    <Mail className="w-4 h-4" aria-hidden="true" />
                     Email
                   </label>
                   <input
+                    id="cab-customer-email"
                     type="email"
                     value={customerEmail}
                     onChange={(e) => setCustomerEmail(e.target.value)}
@@ -618,11 +633,12 @@ export default function CabBookPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-2 flex items-center gap-2">
-                    <Phone className="w-4 h-4" />
+                  <label htmlFor="cab-customer-phone" className="block text-sm font-medium mb-2 flex items-center gap-2">
+                    <Phone className="w-4 h-4" aria-hidden="true" />
                     Phone
                   </label>
                   <input
+                    id="cab-customer-phone"
                     type="tel"
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
@@ -633,10 +649,11 @@ export default function CabBookPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label htmlFor="cab-notes" className="block text-sm font-medium mb-2">
                   Special Requests (optional)
                 </label>
                 <textarea
+                  id="cab-notes"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Child seat required, wheelchair accessible, etc."

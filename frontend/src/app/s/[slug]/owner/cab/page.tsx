@@ -467,6 +467,31 @@ export default function CabManagementPage() {
     }
   }, [userId, activeTab, fetchRequests, fetchRides, fetchDrivers]);
 
+  // Close topmost open modal on Escape
+  useEffect(() => {
+    if (!showRejectModal && !selectedBooking && !showAddDriverModal && !showPricingModal && !selectedDriver) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (showRejectModal) {
+        setShowRejectModal(false);
+        setRejectReason("");
+      } else if (selectedBooking) {
+        setSelectedBooking(null);
+      } else if (showAddDriverModal) {
+        setShowAddDriverModal(false);
+      } else if (showPricingModal) {
+        setShowPricingModal(false);
+      } else if (selectedDriver) {
+        setSelectedDriver(null);
+        setDriverBookings([]);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showRejectModal, selectedBooking, showAddDriverModal, showPricingModal, selectedDriver]);
+
   // ──────────────────────────────────────────────────────────
   // Actions
   // ──────────────────────────────────────────────────────────
@@ -670,12 +695,12 @@ export default function CabManagementPage() {
 
   if (shopLoading) {
     return (
-      <div className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
+      <main role="status" className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
         <div className="text-center">
-          <div className="spinner mb-4" />
+          <div className="spinner mb-4" aria-hidden="true" />
           <p className="text-gray-400">Loading...</p>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -691,18 +716,19 @@ export default function CabManagementPage() {
       : "text-red-400";
     
     return (
-      <div className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
-        <div className="text-center">
-          <AuthIcon className={`w-12 h-12 ${errorColor} mx-auto mb-4`} />
+      <main className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
+        <div role="alert" className="text-center">
+          <AuthIcon className={`w-12 h-12 ${errorColor} mx-auto mb-4`} aria-hidden="true" />
           <p className={errorColor}>{authError}</p>
           <button
+            type="button"
             onClick={() => router.push("/owner-landing")}
             className="mt-4 px-4 py-2 rounded-lg btn-neon text-sm"
           >
             Back to Shops
           </button>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -725,14 +751,16 @@ export default function CabManagementPage() {
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => router.push('/owner-landing')}
+              aria-label="Back to Owner Landing"
               className="w-10 h-10 rounded-xl glass border border-white/10 flex items-center justify-center hover:bg-white/10 active:bg-white/20 transition-colors"
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-5 h-5" aria-hidden="true" />
             </button>
             <div>
               <h1 className="text-base sm:text-lg font-bold flex items-center gap-2">
-                <Car className="w-4 sm:w-5 h-4 sm:h-5 text-[#00d4ff]" />
+                <Car className="w-4 sm:w-5 h-4 sm:h-5 text-[#00d4ff]" aria-hidden="true" />
                 <span className="hidden sm:inline">Cab Services</span>
                 <span className="sm:hidden">Cab</span>
               </h1>
@@ -741,25 +769,31 @@ export default function CabManagementPage() {
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => setShowPricingModal(true)}
               className="p-2 rounded-lg glass border border-white/10 text-gray-400 hover:text-white active:text-white hover:bg-white/10 active:bg-white/20 transition-colors"
               title="Pricing Settings"
+              aria-label="Pricing Settings"
             >
-              <Settings className="w-5 h-5" />
+              <Settings className="w-5 h-5" aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={() => (activeTab === "requests" ? fetchRequests() : fetchRides())}
               disabled={loading}
+              aria-label={activeTab === "requests" ? "Refresh pending requests" : "Refresh confirmed rides"}
               className="p-2 rounded-lg glass border border-white/10 text-gray-400 hover:text-white active:text-white hover:bg-white/10 active:bg-white/20 transition-colors disabled:opacity-50"
             >
-              <RefreshCw className={`w-5 h-5 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw className={`w-5 h-5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             </button>
             <SignOutButton redirectUrl={`/owner-landing`}>
               <button
+                type="button"
                 className="p-2 rounded-lg glass border border-white/10 text-gray-400 hover:text-red-400 active:text-red-400 hover:bg-red-500/10 active:bg-red-500/20 transition-colors"
                 title="Sign Out"
+                aria-label="Sign Out"
               >
-                <LogOut className="w-5 h-5" />
+                <LogOut className="w-5 h-5" aria-hidden="true" />
               </button>
             </SignOutButton>
           </div>
@@ -772,8 +806,11 @@ export default function CabManagementPage() {
         <CabSummaryBar slug={slug} />
 
         {/* Tabs */}
-        <div className="flex gap-2 mb-6 p-1 glass rounded-2xl w-fit overflow-x-auto">
+        <div role="tablist" aria-label="Cab dashboard sections" className="flex gap-2 mb-6 p-1 glass rounded-2xl w-fit overflow-x-auto">
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "requests"}
             onClick={() => setActiveTab("requests")}
             className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all flex items-center gap-1 sm:gap-2 whitespace-nowrap ${
               activeTab === "requests"
@@ -781,7 +818,7 @@ export default function CabManagementPage() {
                 : "text-gray-400 hover:text-white active:text-white hover:bg-white/5 active:bg-white/10"
             }`}
           >
-            <Clock className="w-4 h-4" />
+            <Clock className="w-4 h-4" aria-hidden="true" />
             <span className="hidden sm:inline">Pending Requests</span>
             <span className="sm:hidden">Requests</span>
             {requests.length > 0 && (
@@ -791,6 +828,9 @@ export default function CabManagementPage() {
             )}
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "rides"}
             onClick={() => setActiveTab("rides")}
             className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all flex items-center gap-1 sm:gap-2 whitespace-nowrap ${
               activeTab === "rides"
@@ -798,7 +838,7 @@ export default function CabManagementPage() {
                 : "text-gray-400 hover:text-white active:text-white hover:bg-white/5 active:bg-white/10"
             }`}
           >
-            <Calendar className="w-4 h-4" />
+            <Calendar className="w-4 h-4" aria-hidden="true" />
             <span className="hidden sm:inline">Confirmed Rides</span>
             <span className="sm:hidden">Confirmed</span>
             {rides.length > 0 && (
@@ -808,6 +848,9 @@ export default function CabManagementPage() {
             )}
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "drivers"}
             onClick={() => setActiveTab("drivers")}
             className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all flex items-center gap-1 sm:gap-2 whitespace-nowrap ${
               activeTab === "drivers"
@@ -815,7 +858,7 @@ export default function CabManagementPage() {
                 : "text-gray-400 hover:text-white active:text-white hover:bg-white/5 active:bg-white/10"
             }`}
           >
-            <User className="w-4 h-4" />
+            <User className="w-4 h-4" aria-hidden="true" />
             Drivers
             {drivers.length > 0 && (
               <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-400 text-xs">
@@ -828,6 +871,7 @@ export default function CabManagementPage() {
         {/* Error */}
         {error && (
           <motion.div
+            role="alert"
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             className={`mb-6 p-4 rounded-xl flex items-center gap-3 ${
@@ -839,23 +883,25 @@ export default function CabManagementPage() {
             }`}
           >
             {errorType === "network" ? (
-              <WifiOff className="w-5 h-5 flex-shrink-0" />
+              <WifiOff className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
             ) : errorType === "permission" ? (
-              <ShieldOff className="w-5 h-5 flex-shrink-0" />
+              <ShieldOff className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
             ) : errorType === "server" ? (
-              <ServerOff className="w-5 h-5 flex-shrink-0" />
+              <ServerOff className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
             ) : (
-              <AlertCircle className="w-5 h-5 flex-shrink-0" />
+              <AlertCircle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
             )}
             <span>{error}</span>
             <button
+              type="button"
               onClick={() => {
                 setError(null);
                 setErrorType(null);
               }}
+              aria-label="Dismiss error"
               className="ml-auto p-1 hover:bg-white/10 rounded transition-colors"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </motion.div>
         )}
@@ -895,10 +941,11 @@ export default function CabManagementPage() {
             {/* Add Driver Button */}
             <div className="flex justify-end">
               <button
+                type="button"
                 onClick={() => setShowAddDriverModal(true)}
                 className="px-4 py-2 rounded-xl btn-neon text-sm font-medium flex items-center gap-2"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4" aria-hidden="true" />
                 Add Driver
               </button>
             </div>
@@ -923,6 +970,7 @@ export default function CabManagementPage() {
                   Add drivers to assign them to cab bookings
                 </p>
                 <button
+                  type="button"
                   onClick={() => setShowAddDriverModal(true)}
                   className="px-4 py-2 rounded-xl btn-neon text-sm font-medium"
                 >
@@ -938,19 +986,23 @@ export default function CabManagementPage() {
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
-                    onClick={() => handleDriverClick(driver)}
-                    className="glass-card rounded-2xl p-5 border border-white/5 cursor-pointer hover:bg-white/5 transition-colors"
+                    className="glass-card rounded-2xl p-5 border border-white/5 hover:bg-white/5 transition-colors"
                   >
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => handleDriverClick(driver)}
+                        aria-label={`View schedule for driver ${driver.name}`}
+                        className="flex items-center gap-4 flex-1 text-left cursor-pointer"
+                      >
                         <div className="w-12 h-12 rounded-full bg-purple-500/20 flex items-center justify-center">
-                          <User className="w-6 h-6 text-purple-400" />
+                          <User className="w-6 h-6 text-purple-400" aria-hidden="true" />
                         </div>
                         <div>
                           <h3 className="font-medium">{driver.name}</h3>
                           <div className="flex items-center gap-3 text-sm text-gray-400">
                             <span className="flex items-center gap-1">
-                              <Phone className="w-3 h-3" />
+                              <Phone className="w-3 h-3" aria-hidden="true" />
                               {driver.phone}
                             </span>
                             {driver.whatsapp_phone && (
@@ -958,7 +1010,7 @@ export default function CabManagementPage() {
                             )}
                           </div>
                         </div>
-                      </div>
+                      </button>
                       <div className="flex items-center gap-3">
                         <span
                           className={`px-2 py-1 rounded-full text-xs ${
@@ -970,6 +1022,7 @@ export default function CabManagementPage() {
                           {driver.status}
                         </span>
                         <button
+                          type="button"
                           onClick={() => handleToggleDriverStatus(driver.id, driver.status)}
                           disabled={driverLoading}
                           className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
@@ -994,7 +1047,8 @@ export default function CabManagementPage() {
           <div className="space-y-4">
             <AnimatePresence mode="popLayout">
               {currentList.map((booking, index) => (
-                <motion.div
+                <motion.button
+                  type="button"
                   key={booking.id || `booking-${index}`}
                   layout
                   initial={{ opacity: 0, y: 10 }}
@@ -1009,7 +1063,7 @@ export default function CabManagementPage() {
                     console.log("Selected booking:", bookingWithId);
                     setSelectedBooking(bookingWithId);
                   }}
-                  className="glass-card rounded-2xl p-5 border border-white/5 cursor-pointer hover:border-[#00d4ff]/30 transition-all group"
+                  className="w-full text-left glass-card rounded-2xl p-5 border border-white/5 cursor-pointer hover:border-[#00d4ff]/30 transition-all group"
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1 min-w-0">
@@ -1100,7 +1154,7 @@ export default function CabManagementPage() {
                       </div>
                     </div>
                   </div>
-                </motion.div>
+                </motion.button>
               ))}
             </AnimatePresence>
           </div>
@@ -1121,6 +1175,9 @@ export default function CabManagementPage() {
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             />
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cab-booking-modal-title"
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
@@ -1129,17 +1186,19 @@ export default function CabManagementPage() {
             >
               {/* Close Button */}
               <button
+                type="button"
                 onClick={() => setSelectedBooking(null)}
+                aria-label="Close booking details dialog"
                 className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
 
               {/* Header */}
               <div className="mb-6">
                 <div className="flex items-center gap-2 mb-2">
-                  <Car className="w-5 h-5 text-[#00d4ff]" />
-                  <h2 className="text-lg font-bold">Booking Details</h2>
+                  <Car className="w-5 h-5 text-[#00d4ff]" aria-hidden="true" />
+                  <h2 id="cab-booking-modal-title" className="text-lg font-bold">Booking Details</h2>
                 </div>
                 <p className="text-xs text-gray-500">
                   ID: {selectedBooking?.id?.slice(0, 8) || 'N/A'}...
@@ -1251,13 +1310,14 @@ export default function CabManagementPage() {
                   <h3 className="text-xs text-gray-500">Pricing</h3>
                   {selectedBooking.status === "PENDING" && !showPriceOverride && (
                     <button
+                      type="button"
                       onClick={() => {
                         setShowPriceOverride(true);
                         setPriceOverrideValue(selectedBooking.final_price?.toString() || "");
                       }}
                       className="text-xs text-[#00d4ff] hover:underline flex items-center gap-1"
                     >
-                      <Edit2 className="w-3 h-3" />
+                      <Edit2 className="w-3 h-3" aria-hidden="true" />
                       Override
                     </button>
                   )}
@@ -1271,12 +1331,14 @@ export default function CabManagementPage() {
                         type="number"
                         value={priceOverrideValue}
                         onChange={(e) => setPriceOverrideValue(e.target.value)}
+                        aria-label="Override price in dollars"
                         className="flex-1 px-3 py-2 rounded-lg input-glass text-sm"
                         placeholder="Enter new price"
                         step="0.01"
                         min="0"
                       />
                       <button
+                        type="button"
                         onClick={() => handlePriceOverride(selectedBooking.id)}
                         disabled={actionLoading || !priceOverrideValue}
                         className="px-3 py-2 rounded-lg btn-neon text-sm disabled:opacity-50"
@@ -1284,6 +1346,7 @@ export default function CabManagementPage() {
                         {actionLoading ? "..." : "Save"}
                       </button>
                       <button
+                        type="button"
                         onClick={() => {
                           setShowPriceOverride(false);
                           setPriceOverrideValue("");
@@ -1319,19 +1382,21 @@ export default function CabManagementPage() {
               {selectedBooking.status === "PENDING" && selectedBooking.id && (
                 <div className="flex gap-3">
                   <button
+                    type="button"
                     onClick={() => handleConfirm(selectedBooking.id)}
                     disabled={actionLoading}
                     className="flex-1 px-4 py-3 rounded-xl bg-green-500/20 text-green-400 hover:bg-green-500/30 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                   >
-                    <Check className="w-5 h-5" />
+                    <Check className="w-5 h-5" aria-hidden="true" />
                     Confirm Booking
                   </button>
                   <button
+                    type="button"
                     onClick={() => setShowRejectModal(true)}
                     disabled={actionLoading}
                     className="flex-1 px-4 py-3 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                   >
-                    <X className="w-5 h-5" />
+                    <X className="w-5 h-5" aria-hidden="true" />
                     Reject
                   </button>
                 </div>
@@ -1401,6 +1466,7 @@ export default function CabManagementPage() {
                       <select
                         value={selectedDriverId}
                         onChange={(e) => setSelectedDriverId(e.target.value)}
+                        aria-label="Select driver to assign"
                         className="flex-1 px-3 py-2 rounded-lg input-glass text-sm"
                       >
                         <option value="">Select a driver...</option>
@@ -1411,6 +1477,7 @@ export default function CabManagementPage() {
                         ))}
                       </select>
                       <button
+                        type="button"
                         onClick={() => {
                           console.log("Assign button clicked", {
                             selectedBookingId: selectedBooking.id,
@@ -1457,18 +1524,22 @@ export default function CabManagementPage() {
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             />
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cab-add-driver-modal-title"
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
               className="glass-strong rounded-2xl shadow-neon p-6 max-w-md w-full relative border border-white/10"
             >
-              <h3 className="text-lg font-bold mb-4">Add New Driver</h3>
+              <h3 id="cab-add-driver-modal-title" className="text-lg font-bold mb-4">Add New Driver</h3>
               
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm text-gray-400 mb-1">Name *</label>
+                  <label htmlFor="cab-driver-name" className="block text-sm text-gray-400 mb-1">Name *</label>
                   <input
+                    id="cab-driver-name"
                     type="text"
                     value={newDriverName}
                     onChange={(e) => setNewDriverName(e.target.value)}
@@ -1478,8 +1549,9 @@ export default function CabManagementPage() {
                 </div>
                 
                 <div>
-                  <label className="block text-sm text-gray-400 mb-1">Phone *</label>
+                  <label htmlFor="cab-driver-phone" className="block text-sm text-gray-400 mb-1">Phone *</label>
                   <input
+                    id="cab-driver-phone"
                     type="tel"
                     value={newDriverPhone}
                     onChange={(e) => setNewDriverPhone(e.target.value)}
@@ -1489,8 +1561,9 @@ export default function CabManagementPage() {
                 </div>
                 
                 <div>
-                  <label className="block text-sm text-gray-400 mb-1">WhatsApp (optional)</label>
+                  <label htmlFor="cab-driver-whatsapp" className="block text-sm text-gray-400 mb-1">WhatsApp (optional)</label>
                   <input
+                    id="cab-driver-whatsapp"
                     type="tel"
                     value={newDriverWhatsapp}
                     onChange={(e) => setNewDriverWhatsapp(e.target.value)}
@@ -1502,6 +1575,7 @@ export default function CabManagementPage() {
 
               <div className="flex gap-3 mt-6">
                 <button
+                  type="button"
                   onClick={handleAddDriver}
                   disabled={driverLoading || !newDriverName || !newDriverPhone}
                   className="flex-1 px-4 py-2 rounded-xl btn-neon text-sm disabled:opacity-50"
@@ -1509,6 +1583,7 @@ export default function CabManagementPage() {
                   {driverLoading ? "Adding..." : "Add Driver"}
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     setShowAddDriverModal(false);
                     setNewDriverName("");
@@ -1539,13 +1614,16 @@ export default function CabManagementPage() {
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             />
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cab-reject-modal-title"
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
               className="glass-strong rounded-2xl shadow-neon p-6 max-w-md w-full relative border border-white/10"
             >
-              <h3 className="text-lg font-bold mb-4">Reject Booking?</h3>
+              <h3 id="cab-reject-modal-title" className="text-lg font-bold mb-4">Reject Booking?</h3>
               <p className="text-sm text-gray-400 mb-4">
                 Please provide a reason for rejecting this booking request.
               </p>
@@ -1553,11 +1631,13 @@ export default function CabManagementPage() {
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 placeholder="Reason for rejection (optional)"
+                aria-label="Reason for rejection"
                 rows={3}
                 className="w-full px-3 py-2 rounded-lg input-glass text-sm mb-4 resize-none"
               />
               <div className="flex gap-3">
                 <button
+                  type="button"
                   onClick={() => handleReject(selectedBooking.id)}
                   disabled={actionLoading}
                   className="flex-1 px-4 py-2 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors disabled:opacity-50"
@@ -1565,6 +1645,7 @@ export default function CabManagementPage() {
                   {actionLoading ? "Rejecting..." : "Confirm Rejection"}
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     setShowRejectModal(false);
                     setRejectReason("");
@@ -1593,6 +1674,9 @@ export default function CabManagementPage() {
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             />
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cab-pricing-modal-title"
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
@@ -1600,13 +1684,15 @@ export default function CabManagementPage() {
               className="glass-strong rounded-2xl shadow-neon p-6 max-w-lg w-full relative border border-white/10 max-h-[90vh] overflow-y-auto"
             >
               <button
+                type="button"
                 onClick={() => setShowPricingModal(false)}
+                aria-label="Close pricing settings dialog"
                 className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
               
-              <h2 className="text-lg font-bold mb-6">Pricing Settings</h2>
+              <h2 id="cab-pricing-modal-title" className="text-lg font-bold mb-6">Pricing Settings</h2>
               <PricingSettings slug={slug} />
             </motion.div>
           </div>
@@ -1630,6 +1716,9 @@ export default function CabManagementPage() {
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             />
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cab-driver-schedule-modal-title"
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
@@ -1637,23 +1726,25 @@ export default function CabManagementPage() {
               className="glass-strong rounded-2xl shadow-neon p-6 max-w-2xl w-full relative border border-white/10 max-h-[90vh] overflow-y-auto"
             >
               <button
+                type="button"
                 onClick={() => {
                   setSelectedDriver(null);
                   setDriverBookings([]);
                 }}
+                aria-label="Close driver schedule dialog"
                 className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
               
               {/* Driver Info Header */}
               <div className="mb-6">
                 <div className="flex items-center gap-4 mb-2">
                   <div className="w-12 h-12 rounded-full bg-purple-500/20 flex items-center justify-center">
-                    <User className="w-6 h-6 text-purple-400" />
+                    <User className="w-6 h-6 text-purple-400" aria-hidden="true" />
                   </div>
                   <div>
-                    <h2 className="text-xl font-bold">{selectedDriver.name}</h2>
+                    <h2 id="cab-driver-schedule-modal-title" className="text-xl font-bold">{selectedDriver.name}</h2>
                     <div className="flex items-center gap-3 text-sm text-gray-400">
                       <span className="flex items-center gap-1">
                         <Phone className="w-3 h-3" />

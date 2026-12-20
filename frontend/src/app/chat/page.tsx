@@ -1946,6 +1946,22 @@ export default function ChatPage() {
     }
   }, [confirmed]);
 
+  // Close open modals on Escape
+  useEffect(() => {
+    if (!showConfirmationPopup && !selectedTrackBooking) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (selectedTrackBooking) {
+          setSelectedTrackBooking(null);
+        } else if (showConfirmationPopup) {
+          setShowConfirmationPopup(false);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showConfirmationPopup, selectedTrackBooking]);
+
   const dismissConfirmation = () => {
     setShowConfirmationPopup(false);
   };
@@ -1991,6 +2007,9 @@ export default function ChatPage() {
             className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="chat-confirmation-modal-title"
               initial={{ scale: 0.9, opacity: 0, y: 20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.9, opacity: 0, y: 20 }}
@@ -1998,18 +2017,20 @@ export default function ChatPage() {
             >
               {/* Close button */}
               <button
+                type="button"
                 onClick={dismissConfirmation}
+                aria-label="Close confirmation dialog"
                 className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-full glass hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
               
               {/* Success icon */}
               <div className="w-14 h-14 bg-gradient-to-br from-emerald-500/20 to-emerald-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-emerald-500/30">
-                <Check className="w-7 h-7 text-emerald-400" />
+                <Check className="w-7 h-7 text-emerald-400" aria-hidden="true" />
               </div>
               
-              <h2 className="text-xl font-semibold text-white text-center mb-1">Booking Confirmed!</h2>
+              <h2 id="chat-confirmation-modal-title" className="text-xl font-semibold text-white text-center mb-1">Booking Confirmed!</h2>
               <p className="text-sm text-gray-400 text-center mb-4">Confirmation sent to your email.</p>
               
               {/* Booking details */}
@@ -2057,6 +2078,7 @@ export default function ChatPage() {
               </div>
               
               <motion.button
+                type="button"
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={bookAnotherAndDismiss}
@@ -2078,19 +2100,24 @@ export default function ChatPage() {
             className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="track-style-modal-title"
               initial={{ scale: 0.9, opacity: 0, y: 20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.9, opacity: 0, y: 20 }}
               className="glass-strong rounded-2xl shadow-2xl p-6 max-w-md w-full relative border border-white/10"
             >
               <button
+                type="button"
                 onClick={() => setSelectedTrackBooking(null)}
+                aria-label="Close preferred style dialog"
                 className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-full glass hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
               <div className="mb-4">
-                <h3 className="text-lg font-semibold text-white">Preferred style</h3>
+                <h3 id="track-style-modal-title" className="text-lg font-semibold text-white">Preferred style</h3>
                 <p className="text-xs text-gray-500">
                   {selectedTrackBooking.secondary_service_name
                     ? `${selectedTrackBooking.service_name} + ${selectedTrackBooking.secondary_service_name}`
@@ -2139,8 +2166,15 @@ export default function ChatPage() {
               >
                 Owner
               </a>
-              <div className="flex items-center gap-1 glass rounded-full p-1 border border-white/5">
+              <div
+                role="tablist"
+                aria-label="Booking modes"
+                className="flex items-center gap-1 glass rounded-full p-1 border border-white/5"
+              >
                 <motion.button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "chat"}
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
                   onClick={() => setMode("chat")}
@@ -2150,10 +2184,13 @@ export default function ChatPage() {
                       : "text-gray-400 hover:text-white"
                   }`}
                 >
-                  <MessageSquare className="w-4 h-4" />
+                  <MessageSquare className="w-4 h-4" aria-hidden="true" />
                   AI Assistant
                 </motion.button>
                 <motion.button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "track"}
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
                   onClick={() => setMode("track")}
@@ -2163,7 +2200,7 @@ export default function ChatPage() {
                       : "text-gray-400 hover:text-white"
                   }`}
                 >
-                  <ListChecks className="w-4 h-4" />
+                  <ListChecks className="w-4 h-4" aria-hidden="true" />
                   Bookings
                 </motion.button>
               </div>
@@ -2183,7 +2220,12 @@ export default function ChatPage() {
               className="glass-card rounded-3xl shadow-xl overflow-hidden border border-white/5"
             >
               {/* Chat Messages */}
-              <div className="h-[60vh] overflow-y-auto p-6 scrollbar-hide">
+              <div
+                role="log"
+                aria-live="polite"
+                aria-label="Booking assistant conversation"
+                className="h-[60vh] overflow-y-auto p-6 scrollbar-hide"
+              >
                 <div className="space-y-4">
                   {messages.map((m, i) => (
                     <motion.div
@@ -2206,12 +2248,14 @@ export default function ChatPage() {
                   ))}
                   {isLoading && (
                     <motion.div
+                      role="status"
+                      aria-label="Assistant is typing"
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       className="flex justify-start"
                     >
                       <div className="glass px-5 py-3 rounded-2xl rounded-bl-md border border-white/5">
-                        <div className="flex gap-1">
+                        <div className="flex gap-1" aria-hidden="true">
                           <span className="w-2 h-2 bg-[#00d4ff] rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
                           <span className="w-2 h-2 bg-[#a855f7] rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
                           <span className="w-2 h-2 bg-[#ec4899] rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
@@ -2233,6 +2277,7 @@ export default function ChatPage() {
                   <div className="flex flex-wrap gap-2">
                     {services.map((svc) => (
                       <motion.button
+                        type="button"
                         key={svc.id}
                         whileHover={{ scale: 1.05 }}
                         whileTap={{ scale: 0.95 }}
@@ -2255,6 +2300,7 @@ export default function ChatPage() {
                   <div className="flex flex-wrap gap-2">
                     {hasPreferredStyleData(lastPreferredStyle) && (
                       <motion.button
+                        type="button"
                         whileHover={{ scale: 1.05 }}
                         whileTap={{ scale: 0.95 }}
                         onClick={() => applySameAsLastTime()}
@@ -2264,6 +2310,7 @@ export default function ChatPage() {
                       </motion.button>
                     )}
                     <motion.button
+                      type="button"
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
                       onClick={() => {
@@ -2273,20 +2320,22 @@ export default function ChatPage() {
                       }}
                       className="px-4 py-2 glass hover:bg-white/10 text-gray-300 hover:text-white text-sm rounded-full transition-all border border-white/10 hover:border-[#00d4ff]/30 flex items-center gap-1"
                     >
-                      <FileText className="w-3 h-3" />
+                      <FileText className="w-3 h-3" aria-hidden="true" />
                       Type it
                     </motion.button>
                     <motion.button
+                      type="button"
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
                       onClick={() => styleFileInputRef.current?.click()}
                       disabled={styleUploading}
                       className="px-4 py-2 glass hover:bg-white/10 text-gray-300 hover:text-white text-sm rounded-full transition-all border border-white/10 hover:border-[#ec4899]/30 disabled:opacity-60 flex items-center gap-1"
                     >
-                      {styleUploading ? <Loader2 className="w-3 h-3 animate-spin" /> : <ImageIcon className="w-3 h-3" />}
+                      {styleUploading ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <ImageIcon className="w-3 h-3" aria-hidden="true" />}
                       {styleUploading ? "Uploading..." : "Add image"}
                     </motion.button>
                     <motion.button
+                      type="button"
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
                       onClick={() => skipPreferredStyle()}
@@ -2318,10 +2367,12 @@ export default function ChatPage() {
                           value={styleDraftText}
                           onChange={(event) => setStyleDraftText(event.target.value)}
                           placeholder="Describe your preferred style (optional if you uploaded an image)."
+                          aria-label="Preferred style notes"
                           className="w-full min-h-[90px] rounded-xl input-glass px-3 py-2 text-sm"
                         />
                         <div className="flex flex-wrap gap-2">
                           <motion.button
+                            type="button"
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
                             onClick={() =>
@@ -2336,6 +2387,7 @@ export default function ChatPage() {
                             {styleSaving ? "Saving..." : "Save preference"}
                           </motion.button>
                           <motion.button
+                            type="button"
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
                             onClick={() => {
@@ -2349,13 +2401,13 @@ export default function ChatPage() {
                           </motion.button>
                         </div>
                         {styleError && (
-                          <p className="text-xs text-red-400">{styleError}</p>
+                          <p role="alert" className="text-xs text-red-400">{styleError}</p>
                         )}
                       </motion.div>
                     )}
                   </AnimatePresence>
                   {styleMode === "idle" && styleError && (
-                    <p className="mt-3 text-xs text-red-400">{styleError}</p>
+                    <p role="alert" className="mt-3 text-xs text-red-400">{styleError}</p>
                   )}
 
                   {appliedPromo?.type === "SERVICE_COMBO_PROMO" &&
@@ -2375,6 +2427,7 @@ export default function ChatPage() {
                         </p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <motion.button
+                            type="button"
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
                             onClick={() => {
@@ -2391,6 +2444,7 @@ export default function ChatPage() {
                             Add {comboOtherService.name}
                           </motion.button>
                           <motion.button
+                            type="button"
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
                             onClick={() => {
@@ -2416,6 +2470,7 @@ export default function ChatPage() {
                     ref={styleFileInputRef}
                     type="file"
                     accept="image/*"
+                    aria-label="Upload preferred style image"
                     className="hidden"
                     onChange={(event) => {
                       const file = event.target.files?.[0];
@@ -2434,6 +2489,7 @@ export default function ChatPage() {
                   <div className="flex flex-wrap gap-2">
                     {suggestedChips.map((chip) => (
                       <motion.button
+                        type="button"
                         key={chip}
                         whileHover={{ scale: 1.05 }}
                         whileTap={{ scale: 0.95 }}
@@ -2473,6 +2529,7 @@ export default function ChatPage() {
                         </p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <motion.button
+                            type="button"
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
                             onClick={() => {
@@ -2489,6 +2546,7 @@ export default function ChatPage() {
                             Add {comboOtherService.name}
                           </motion.button>
                           <motion.button
+                            type="button"
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
                             onClick={() => {
@@ -2506,6 +2564,7 @@ export default function ChatPage() {
                   <div className="flex flex-wrap gap-2">
                     {dateOptions.map((opt) => (
                       <motion.button
+                        type="button"
                         key={opt.value}
                         whileHover={{ scale: 1.05 }}
                         whileTap={{ scale: 0.95 }}
@@ -2529,6 +2588,7 @@ export default function ChatPage() {
                     {/* Show unique times only */}
                     {Array.from(new Set(slots.map((s) => formatTime(s.start_time)))).map((timeStr) => (
                       <motion.button
+                        type="button"
                         key={timeStr}
                         whileHover={{ scale: 1.05 }}
                         whileTap={{ scale: 0.95 }}
@@ -2553,6 +2613,7 @@ export default function ChatPage() {
                       .filter((s) => formatTime(s.start_time) === selectedTime)
                       .map((slot) => (
                         <motion.button
+                          type="button"
                           key={slot.stylist_id}
                           whileHover={{ scale: 1.05 }}
                           whileTap={{ scale: 0.95 }}
@@ -2569,6 +2630,7 @@ export default function ChatPage() {
               {stage === "CONFIRMING" && hold && !confirmed && (
                 <div className="px-6 pb-4">
                   <motion.button
+                    type="button"
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
                     onClick={() => confirmBooking()}
@@ -2594,6 +2656,7 @@ export default function ChatPage() {
                     value={inputValue}
                     onChange={(e) => setInputValue(e.target.value)}
                     placeholder="Type your message..."
+                    aria-label="Chat message"
                     className="flex-1 px-5 py-3 input-glass rounded-full text-sm transition-all"
                     disabled={isLoading}
                   />
@@ -2601,10 +2664,11 @@ export default function ChatPage() {
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
                     type="submit"
+                    aria-label="Send message"
                     disabled={!inputValue.trim() || isLoading}
                     className="px-6 py-3 btn-neon rounded-full font-medium transition-all disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    <Send className="w-5 h-5" />
+                    <Send className="w-5 h-5" aria-hidden="true" />
                   </motion.button>
                 </form>
               </div>
@@ -2629,6 +2693,7 @@ export default function ChatPage() {
                   </div>
                   {hold && !confirmed && (
                     <motion.button
+                      type="button"
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
                       onClick={() => confirmBooking()}
@@ -2715,6 +2780,7 @@ export default function ChatPage() {
 
                 {hold && !confirmed && (
                   <motion.button
+                    type="button"
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
                     onClick={() => confirmBooking()}
@@ -2764,6 +2830,7 @@ export default function ChatPage() {
                   value={trackIdentity}
                   onChange={(e) => setTrackIdentity(e.target.value)}
                   placeholder="Email or phone number"
+                  aria-label="Email or phone number"
                   className="flex-1 px-4 py-3 input-glass rounded-xl"
                 />
                 <motion.button
@@ -2779,6 +2846,7 @@ export default function ChatPage() {
 
               {trackError && (
                 <motion.div
+                  role="alert"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   className="mt-4 p-3 rounded-xl bg-red-500/10 text-red-400 text-sm border border-red-500/20"
@@ -2857,6 +2925,7 @@ export default function ChatPage() {
                       </div>
                       {hasStyle && (
                         <motion.button
+                          type="button"
                           whileHover={{ scale: 1.05 }}
                           whileTap={{ scale: 0.95 }}
                           onClick={(event) => {
@@ -2865,7 +2934,7 @@ export default function ChatPage() {
                           }}
                           className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-[#00d4ff] glass border border-[#00d4ff]/30 px-3 py-2 rounded-full hover:bg-[#00d4ff]/10 transition-all"
                         >
-                          <ChevronRight className="w-3 h-3" />
+                          <ChevronRight className="w-3 h-3" aria-hidden="true" />
                           View preferred style
                         </motion.button>
                       )}

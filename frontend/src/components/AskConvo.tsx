@@ -101,9 +101,11 @@ function SourceCard({
     >
       {/* Header - always visible */}
       <div className="w-full flex items-center justify-between p-3">
-        <div 
+        <button
+          type="button"
           onClick={onToggle}
-          className="flex items-center gap-3 flex-1 cursor-pointer"
+          aria-expanded={expanded}
+          className="flex items-center gap-3 flex-1 cursor-pointer text-left"
         >
           <span className="flex items-center justify-center w-6 h-6 rounded-full bg-purple-500/20 text-purple-400 text-xs font-bold">
             {index + 1}
@@ -117,33 +119,38 @@ function SourceCard({
             </div>
             {date && (
               <div className="flex items-center gap-1 text-xs text-white/50">
-                <Clock className="w-3 h-3" />
+                <Clock className="w-3 h-3" aria-hidden="true" />
                 {date.toLocaleDateString()} {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </div>
             )}
           </div>
-        </div>
+        </button>
         <div className="flex items-center gap-2">
           {source.call_id && onSourceClick && (
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onSourceClick(source);
               }}
               className="p-1.5 rounded-lg bg-purple-500/20 text-purple-400 hover:bg-purple-500/30 transition-colors"
               title="View full call"
+              aria-label="View full call"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
           <button
+            type="button"
             onClick={onToggle}
+            aria-expanded={expanded}
+            aria-label={expanded ? `Collapse source ${index + 1}` : `Expand source ${index + 1}`}
             className="p-1 hover:bg-white/5 rounded transition-colors"
           >
             {expanded ? (
-              <ChevronDown className="w-4 h-4 text-white/50" />
+              <ChevronDown className="w-4 h-4 text-white/50" aria-hidden="true" />
             ) : (
-              <ChevronRight className="w-4 h-4 text-white/50" />
+              <ChevronRight className="w-4 h-4 text-white/50" aria-hidden="true" />
             )}
           </button>
         </div>
@@ -168,13 +175,13 @@ function SourceCard({
               <div className="flex flex-wrap gap-2 mt-2 text-xs text-white/40">
                 {source.call_id && (
                   <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/5">
-                    <Phone className="w-3 h-3" />
+                    <Phone className="w-3 h-3" aria-hidden="true" />
                     Call {source.call_id.slice(0, 8)}...
                   </span>
                 )}
                 {source.booking_id && (
                   <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/5">
-                    <Scissors className="w-3 h-3" />
+                    <Scissors className="w-3 h-3" aria-hidden="true" />
                     Booking {source.booking_id.slice(0, 8)}...
                   </span>
                 )}
@@ -293,7 +300,7 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
       {/* Header */}
       <div className="flex items-center gap-3 p-4 border-b border-white/10">
         <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500/20 to-pink-500/20 border border-purple-500/30">
-          <Sparkles className="w-5 h-5 text-purple-400" />
+          <Sparkles className="w-5 h-5 text-purple-400" aria-hidden="true" />
         </div>
         <div>
           <h2 className="text-lg font-semibold text-white">Ask Convo</h2>
@@ -310,18 +317,21 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Ask about your business..."
+            aria-label="Ask about your business"
             rows={2}
             className="w-full px-4 py-3 pr-12 rounded-xl bg-white/5 border border-white/10 text-white placeholder-white/40 resize-none focus:outline-none focus:border-purple-500/50 focus:ring-1 focus:ring-purple-500/20 transition-all"
           />
           <button
+            type="button"
             onClick={() => handleSubmit(question)}
             disabled={loading || !question.trim()}
+            aria-label={loading ? "Sending question" : "Send question"}
             className="absolute right-2 bottom-2 p-2 rounded-lg bg-purple-500/20 text-purple-400 hover:bg-purple-500/30 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? (
-              <Loader2 className="w-5 h-5 animate-spin" />
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
             ) : (
-              <Send className="w-5 h-5" />
+              <Send className="w-5 h-5" aria-hidden="true" />
             )}
           </button>
         </div>
@@ -330,17 +340,18 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
         {!response && !loading && (
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-xs text-white/40">
-              <Lightbulb className="w-3.5 h-3.5" />
+              <Lightbulb className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Suggested questions</span>
             </div>
             <div className="flex flex-wrap gap-2">
               {SUGGESTED_PROMPTS.map((prompt, i) => (
                 <button
+                  type="button"
                   key={i}
                   onClick={() => handlePromptClick(prompt.text)}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-sm text-white/70 hover:bg-white/10 hover:text-white transition-colors"
                 >
-                  <span>{prompt.icon}</span>
+                  <span aria-hidden="true">{prompt.icon}</span>
                   <span>{prompt.text}</span>
                 </button>
               ))}
@@ -351,20 +362,23 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
         {/* Error state */}
         {error && (
           <motion.div
+            role="alert"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             className="flex items-center gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400"
           >
-            <AlertTriangle className="w-5 h-5 flex-shrink-0" />
+            <AlertTriangle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
             <div>
               <div className="font-medium">Something went wrong</div>
               <div className="text-sm text-red-400/70">{error}</div>
             </div>
             <button
+              type="button"
               onClick={() => handleSubmit(question)}
+              aria-label="Retry question"
               className="ml-auto p-2 rounded-lg hover:bg-red-500/20 transition-colors"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
             </button>
           </motion.div>
         )}
@@ -372,6 +386,9 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
         {/* Response */}
         {response && (
           <motion.div
+            role="log"
+            aria-live="polite"
+            aria-label="Ask Convo response"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             className="space-y-4"
@@ -384,18 +401,18 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
             }`}>
               {response.has_sufficient_evidence ? (
                 <>
-                  <CheckCircle className="w-4 h-4 text-emerald-400" />
+                  <CheckCircle className="w-4 h-4 text-emerald-400" aria-hidden="true" />
                   <span className="text-sm text-emerald-400">Answer supported by {response.chunks_above_threshold} sources</span>
                 </>
               ) : (
                 <>
-                  <AlertTriangle className="w-4 h-4 text-yellow-400" />
+                  <AlertTriangle className="w-4 h-4 text-yellow-400" aria-hidden="true" />
                   <span className="text-sm text-yellow-400">Limited evidence available - answer may be incomplete</span>
                 </>
               )}
               {response.cache_hit && (
                 <span className="ml-auto text-xs text-white/30 flex items-center gap-1">
-                  <Clock className="w-3 h-3" />
+                  <Clock className="w-3 h-3" aria-hidden="true" />
                   Cached
                 </span>
               )}
@@ -428,6 +445,7 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
                   </h3>
                   {response.sources.length > 3 && (
                     <button
+                      type="button"
                       onClick={() => setShowAllSources(!showAllSources)}
                       className="text-xs text-purple-400 hover:text-purple-300 transition-colors"
                     >
@@ -453,6 +471,7 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
             
             {/* New question button */}
             <button
+              type="button"
               onClick={handleReset}
               className="w-full py-2 rounded-xl border border-white/10 text-sm text-white/50 hover:bg-white/5 hover:text-white/70 transition-colors"
             >

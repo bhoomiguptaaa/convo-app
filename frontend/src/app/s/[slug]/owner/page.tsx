@@ -338,6 +338,19 @@ export default function ShopOwnerDashboard() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  const setSelectedBooking = schedule.setSelectedBooking;
+  const selectedBooking = schedule.selectedBooking;
+  useEffect(() => {
+    if (!selectedBooking) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedBooking(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedBooking, setSelectedBooking]);
+
   async function sendMessage(text: string) {
     if (!text.trim() || isLoading) return;
 
@@ -636,18 +649,18 @@ export default function ShopOwnerDashboard() {
   // Show loading during shop load, Clerk auth initialization, OR when redirecting to cab dashboard
   if (shopLoading || !authLoaded || isRedirecting) {
     return (
-      <div className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
+      <main role="status" className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           className="text-center"
         >
-          <Loader2 className="w-10 h-10 text-[#00d4ff] animate-spin mx-auto mb-4" />
+          <Loader2 className="w-10 h-10 text-[#00d4ff] animate-spin mx-auto mb-4" aria-hidden="true" />
           <p className="text-sm text-gray-400">
             {isRedirecting ? "Redirecting to cab dashboard..." : "Loading shop..."}
           </p>
         </motion.div>
-      </div>
+      </main>
     );
   }
 
@@ -657,26 +670,29 @@ export default function ShopOwnerDashboard() {
 
   if (authError && !shop) {
     return (
-      <div className="min-h-screen bg-[#0a0e1a] flex items-center justify-center px-4">
+      <main className="min-h-screen bg-[#0a0e1a] flex items-center justify-center px-4">
         <motion.div
+          role="alert"
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           className="glass-card rounded-2xl p-8 max-w-md w-full border border-white/5"
         >
           <div className="text-center">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-red-500/10 flex items-center justify-center border border-red-500/30 mb-4">
-              <AlertCircle className="w-8 h-8 text-red-400" />
+              <AlertCircle className="w-8 h-8 text-red-400" aria-hidden="true" />
             </div>
             <h2 className="text-xl font-bold text-white mb-2">Shop Not Found</h2>
             <p className="text-sm text-gray-400 mb-6">{authError}</p>
             <div className="flex gap-3 justify-center">
               <button
+                type="button"
                 onClick={() => router.push("/onboarding")}
                 className="px-4 py-2 rounded-xl btn-neon text-sm"
               >
                 Create a Shop
               </button>
               <button
+                type="button"
                 onClick={() => router.push("/owner")}
                 className="px-4 py-2 rounded-xl glass border border-white/10 text-gray-300 hover:bg-white/10 text-sm"
               >
@@ -685,7 +701,7 @@ export default function ShopOwnerDashboard() {
             </div>
           </div>
         </motion.div>
-      </div>
+      </main>
     );
   }
 
@@ -723,10 +739,11 @@ export default function ShopOwnerDashboard() {
               </div>
             </div>
             <button
+              type="button"
               onClick={() => router.push(loginUrl)}
               className="flex items-center gap-2 px-4 py-2 rounded-xl btn-neon text-sm font-medium"
             >
-              <LogIn className="w-4 h-4" />
+              <LogIn className="w-4 h-4" aria-hidden="true" />
               Login
             </button>
           </div>
@@ -764,10 +781,11 @@ export default function ShopOwnerDashboard() {
                 Sign in to access your dashboard and manage your cab service.
               </p>
               <button
+                type="button"
                 onClick={() => router.push(loginUrl)}
                 className="w-full py-3 rounded-xl btn-neon text-sm font-medium flex items-center justify-center gap-2"
               >
-                <LogIn className="w-4 h-4" />
+                <LogIn className="w-4 h-4" aria-hidden="true" />
                 Sign In
               </button>
             </motion.div>
@@ -787,10 +805,11 @@ export default function ShopOwnerDashboard() {
                 Create an account and set up your cab service in minutes.
               </p>
               <button
+                type="button"
                 onClick={() => router.push(signupUrl)}
                 className="w-full py-3 rounded-xl bg-gradient-to-r from-[#a855f7] to-[#ec4899] text-white text-sm font-medium flex items-center justify-center gap-2 hover:shadow-lg hover:shadow-[#a855f7]/25 transition-all"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4" aria-hidden="true" />
                 Create New Cab Service
               </button>
             </motion.div>
@@ -895,19 +914,24 @@ export default function ShopOwnerDashboard() {
       {schedule.selectedBooking && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 overlay">
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="owner-booking-modal-title"
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             className="glass-strong rounded-2xl shadow-neon p-6 max-w-md w-full relative border border-white/10"
           >
             <button
+              type="button"
               onClick={() => schedule.setSelectedBooking(null)}
+              aria-label="Close booking details dialog"
               className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
             <div className="mb-4">
-              <h3 className="text-lg font-semibold text-white">Booking details</h3>
+              <h3 id="owner-booking-modal-title" className="text-lg font-semibold text-white">Booking details</h3>
               <p className="text-xs text-gray-400">
                 {schedule.selectedBooking.secondary_service_name
                   ? `${schedule.selectedBooking.service_name} + ${schedule.selectedBooking.secondary_service_name}`
@@ -943,11 +967,13 @@ export default function ShopOwnerDashboard() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => router.push("/owner-landing")}
               className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#00d4ff] via-[#a855f7] to-[#ec4899] flex items-center justify-center shadow-neon hover:scale-105 transition-transform"
               title="Back to Shops"
+              aria-label="Back to Shops"
             >
-              <Store className="w-5 h-5 text-white" />
+              <Store className="w-5 h-5 text-white" aria-hidden="true" />
             </button>
             <div>
               <h1 className="text-lg font-bold text-white">{shop?.name || "Dashboard"}</h1>
@@ -956,31 +982,35 @@ export default function ShopOwnerDashboard() {
           </div>
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => router.push(`/s/${slug}/owner/cab`)}
               className="text-xs px-3 py-1.5 rounded-full glass border border-white/10 text-gray-400 hover:text-white hover:border-[#00d4ff]/50 transition-all flex items-center gap-1.5"
               title="Cab Services"
             >
-              <Car className="w-3 h-3 text-[#00d4ff]" />
+              <Car className="w-3 h-3 text-[#00d4ff]" aria-hidden="true" />
               Cab Services
             </button>
             <button
+              type="button"
               onClick={() => router.push(`/employee/${slug}`)}
               className="text-xs px-3 py-1.5 rounded-full glass border border-white/10 text-gray-400 hover:text-white hover:border-[#a855f7]/50 transition-all flex items-center gap-1.5"
               title="Employee Portal"
             >
-              <Users className="w-3 h-3 text-[#a855f7]" />
+              <Users className="w-3 h-3 text-[#a855f7]" aria-hidden="true" />
               Employee Portal
             </button>
             <span className="text-xs px-3 py-1.5 rounded-full glass border border-white/10 text-gray-400 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
               {userId}
             </span>
             <button
+              type="button"
               onClick={handleLogout}
               className="p-2 rounded-xl glass border border-white/10 text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
               title="Log out"
+              aria-label="Log out"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -990,19 +1020,22 @@ export default function ShopOwnerDashboard() {
       <AnimatePresence>
         {authError && (
           <motion.div
+            role="alert"
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             className="bg-red-500/10 border-b border-red-500/30 px-4 py-3"
           >
             <div className="max-w-6xl mx-auto flex items-center gap-3">
-              <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
+              <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" aria-hidden="true" />
               <p className="text-sm text-red-300">{authError}</p>
               <button
+                type="button"
                 onClick={() => setAuthError(null)}
+                aria-label="Dismiss error"
                 className="ml-auto p-1 hover:bg-red-500/20 rounded"
               >
-                <X className="w-4 h-4 text-red-400" />
+                <X className="w-4 h-4 text-red-400" aria-hidden="true" />
               </button>
             </div>
           </motion.div>
@@ -1014,7 +1047,12 @@ export default function ShopOwnerDashboard() {
         {/* Left Column - Chat Section */}
         <section className="space-y-6">
           <div className="glass-card rounded-2xl p-6 border border-white/5">
-            <div className="space-y-4 max-h-96 overflow-y-auto scrollbar-hide">
+            <div
+              role="log"
+              aria-live="polite"
+              aria-label="Owner assistant conversation"
+              className="space-y-4 max-h-96 overflow-y-auto scrollbar-hide"
+            >
               {messages.map((msg, index) => (
                 <motion.div
                   key={msg.id}
@@ -1031,8 +1069,8 @@ export default function ShopOwnerDashboard() {
                 </motion.div>
               ))}
               {isLoading && (
-                <div className="flex items-center gap-2 text-sm text-gray-500">
-                  <div className="spinner" />
+                <div role="status" className="flex items-center gap-2 text-sm text-gray-500">
+                  <div className="spinner" aria-hidden="true" />
                   Thinking...
                 </div>
               )}
@@ -1048,6 +1086,7 @@ export default function ShopOwnerDashboard() {
               <div className="flex flex-wrap gap-2">
                 {quickActions.map((action) => (
                   <motion.button
+                    type="button"
                     key={action}
                     whileHover={{ scale: 1.02, y: -1 }}
                     whileTap={{ scale: 0.98 }}
@@ -1070,6 +1109,7 @@ export default function ShopOwnerDashboard() {
                   <div className="flex flex-wrap gap-2">
                     {suggestedChips.map((chip) => (
                       <motion.button
+                        type="button"
                         key={chip}
                         whileHover={{ scale: 1.02 }}
                         whileTap={{ scale: 0.98 }}
@@ -1093,15 +1133,17 @@ export default function ShopOwnerDashboard() {
                   if (e.key === "Enter") sendMessage(inputValue);
                 }}
                 placeholder="Type an owner command..."
+                aria-label="Owner command message"
                 className="flex-1 px-4 py-3 rounded-full input-glass text-sm"
               />
               <motion.button
+                type="button"
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 onClick={() => sendMessage(inputValue)}
                 className="px-5 py-3 rounded-full btn-neon text-sm font-medium flex items-center gap-2"
               >
-                <Send className="w-4 h-4" />
+                <Send className="w-4 h-4" aria-hidden="true" />
                 Send
               </motion.button>
             </div>
@@ -1131,8 +1173,11 @@ export default function ShopOwnerDashboard() {
         {/* Right Sidebar */}
         <aside className="space-y-6">
           {/* Tabs */}
-          <div className="flex flex-wrap gap-2 p-1 glass rounded-2xl">
+          <div role="tablist" aria-label="Dashboard views" className="flex flex-wrap gap-2 p-1 glass rounded-2xl">
             <button
+              type="button"
+              role="tab"
+              aria-selected={rightView === "services"}
               onClick={() => setRightView("services")}
               className={`flex-1 px-3 py-2 rounded-full text-xs font-medium transition-all flex items-center justify-center gap-1 ${
                 rightView === "services"
@@ -1140,10 +1185,13 @@ export default function ShopOwnerDashboard() {
                   : "text-gray-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Scissors className="w-3 h-3" />
+              <Scissors className="w-3 h-3" aria-hidden="true" />
               Services
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={rightView === "stylists"}
               onClick={() => setRightView("stylists")}
               className={`flex-1 px-3 py-2 rounded-full text-xs font-medium transition-all flex items-center justify-center gap-1 ${
                 rightView === "stylists"
@@ -1151,10 +1199,13 @@ export default function ShopOwnerDashboard() {
                   : "text-gray-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Users className="w-3 h-3" />
+              <Users className="w-3 h-3" aria-hidden="true" />
               Stylists
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={rightView === "promos"}
               onClick={() => setRightView("promos")}
               className={`flex-1 px-3 py-2 rounded-full text-xs font-medium transition-all flex items-center justify-center gap-1 ${
                 rightView === "promos"
@@ -1162,10 +1213,13 @@ export default function ShopOwnerDashboard() {
                   : "text-gray-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Tag className="w-3 h-3" />
+              <Tag className="w-3 h-3" aria-hidden="true" />
               Promos
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={rightView === "analytics"}
               onClick={() => setRightView("analytics")}
               className={`flex-1 px-3 py-2 rounded-full text-xs font-medium transition-all flex items-center justify-center gap-1 ${
                 rightView === "analytics"
@@ -1173,10 +1227,13 @@ export default function ShopOwnerDashboard() {
                   : "text-gray-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <BarChart3 className="w-3 h-3" />
+              <BarChart3 className="w-3 h-3" aria-hidden="true" />
               Analytics
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={rightView === "schedule"}
               onClick={() => {
                 setRightView("schedule");
                 if (schedule.stylists.length === 0) {
@@ -1189,10 +1246,13 @@ export default function ShopOwnerDashboard() {
                   : "text-gray-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Calendar className="w-3 h-3" />
+              <Calendar className="w-3 h-3" aria-hidden="true" />
               Schedule
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={rightView === "ask"}
               onClick={() => setRightView("ask")}
               className={`flex-1 px-3 py-2 rounded-full text-xs font-medium transition-all flex items-center justify-center gap-1 ${
                 rightView === "ask"
@@ -1200,7 +1260,7 @@ export default function ShopOwnerDashboard() {
                   : "text-gray-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <HelpCircle className="w-3 h-3" />
+              <HelpCircle className="w-3 h-3" aria-hidden="true" />
               Ask
             </button>
           </div>
@@ -1222,6 +1282,7 @@ export default function ShopOwnerDashboard() {
                 </div>
                 <div className="flex items-center gap-2">
                   <motion.button
+                    type="button"
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
                     onClick={() => {
@@ -1230,15 +1291,17 @@ export default function ShopOwnerDashboard() {
                     }}
                     className="p-2 rounded-lg btn-neon text-xs flex items-center gap-1"
                   >
-                    <Plus className="w-3 h-3" />
+                    <Plus className="w-3 h-3" aria-hidden="true" />
                     Add
                   </motion.button>
                   <button
+                    type="button"
                     onClick={fetchData}
                     disabled={dataLoading}
+                    aria-label="Refresh services and stylists"
                     className="p-2 rounded-lg glass border border-white/10 text-gray-400 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50"
                   >
-                    <RefreshCw className={`w-4 h-4 ${dataLoading ? "animate-spin" : ""}`} />
+                    <RefreshCw className={`w-4 h-4 ${dataLoading ? "animate-spin" : ""}`} aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -1257,14 +1320,16 @@ export default function ShopOwnerDashboard() {
                       <input
                         type="text"
                         placeholder="Service name"
+                        aria-label="Service name"
                         value={serviceFormData.name}
                         onChange={(e) => setServiceFormData((prev) => ({ ...prev, name: e.target.value }))}
                         className="w-full px-3 py-2 rounded-lg input-glass text-sm"
                       />
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="text-[10px] text-gray-500">Duration (min)</label>
+                          <label htmlFor="add-service-duration" className="text-[10px] text-gray-500">Duration (min)</label>
                           <input
+                            id="add-service-duration"
                             type="number"
                             value={serviceFormData.duration_minutes}
                             onChange={(e) => setServiceFormData((prev) => ({ ...prev, duration_minutes: parseInt(e.target.value) || 30 }))}
@@ -1272,8 +1337,9 @@ export default function ShopOwnerDashboard() {
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-gray-500">Price ($)</label>
+                          <label htmlFor="add-service-price" className="text-[10px] text-gray-500">Price ($)</label>
                           <input
+                            id="add-service-price"
                             type="number"
                             step="0.01"
                             value={(serviceFormData.price_cents / 100).toFixed(2)}
@@ -1284,16 +1350,18 @@ export default function ShopOwnerDashboard() {
                       </div>
                       <div className="flex items-center gap-2">
                         <motion.button
+                          type="button"
                           whileHover={{ scale: 1.02 }}
                           whileTap={{ scale: 0.98 }}
                           onClick={handleAddService}
                           disabled={serviceLoading || !serviceFormData.name.trim()}
                           className="flex-1 px-3 py-2 rounded-lg btn-neon text-xs font-medium flex items-center justify-center gap-1 disabled:opacity-50"
                         >
-                          {serviceLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                          {serviceLoading ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Check className="w-3 h-3" aria-hidden="true" />}
                           Save
                         </motion.button>
                         <motion.button
+                          type="button"
                           whileHover={{ scale: 1.02 }}
                           whileTap={{ scale: 0.98 }}
                           onClick={() => setShowAddService(false)}
@@ -1337,14 +1405,16 @@ export default function ShopOwnerDashboard() {
                         <div className="space-y-3">
                           <input
                             type="text"
+                            aria-label="Service name"
                             value={serviceFormData.name}
                             onChange={(e) => setServiceFormData((prev) => ({ ...prev, name: e.target.value }))}
                             className="w-full px-3 py-2 rounded-lg input-glass text-sm"
                           />
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="text-[10px] text-gray-500">Duration (min)</label>
+                              <label htmlFor={`edit-service-duration-${svc.id}`} className="text-[10px] text-gray-500">Duration (min)</label>
                               <input
+                                id={`edit-service-duration-${svc.id}`}
                                 type="number"
                                 value={serviceFormData.duration_minutes}
                                 onChange={(e) => setServiceFormData((prev) => ({ ...prev, duration_minutes: parseInt(e.target.value) || 30 }))}
@@ -1352,8 +1422,9 @@ export default function ShopOwnerDashboard() {
                               />
                             </div>
                             <div>
-                              <label className="text-[10px] text-gray-500">Price ($)</label>
+                              <label htmlFor={`edit-service-price-${svc.id}`} className="text-[10px] text-gray-500">Price ($)</label>
                               <input
+                                id={`edit-service-price-${svc.id}`}
                                 type="number"
                                 step="0.01"
                                 value={(serviceFormData.price_cents / 100).toFixed(2)}
@@ -1364,16 +1435,18 @@ export default function ShopOwnerDashboard() {
                           </div>
                           <div className="flex items-center gap-2">
                             <motion.button
+                              type="button"
                               whileHover={{ scale: 1.02 }}
                               whileTap={{ scale: 0.98 }}
                               onClick={() => handleUpdateService(svc.id)}
                               disabled={serviceLoading}
                               className="flex-1 px-3 py-2 rounded-lg btn-neon text-xs font-medium flex items-center justify-center gap-1 disabled:opacity-50"
                             >
-                              {serviceLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                              {serviceLoading ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Save className="w-3 h-3" aria-hidden="true" />}
                               Save
                             </motion.button>
                             <motion.button
+                              type="button"
                               whileHover={{ scale: 1.02 }}
                               whileTap={{ scale: 0.98 }}
                               onClick={() => setEditingServiceId(null)}
@@ -1401,6 +1474,7 @@ export default function ShopOwnerDashboard() {
                               onClick={() => serviceBookings.fetchServiceBookings(svc.id, svc.name)}
                             />
                             <motion.button
+                              type="button"
                               whileHover={{ scale: 1.1 }}
                               whileTap={{ scale: 0.9 }}
                               onClick={() => {
@@ -1411,18 +1485,21 @@ export default function ShopOwnerDashboard() {
                                   price_cents: svc.price_cents,
                                 });
                               }}
+                              aria-label={`Edit ${svc.name}`}
                               className="p-1.5 rounded-lg glass border border-white/10 text-gray-400 hover:text-[#00d4ff] hover:border-[#00d4ff]/30 transition-all"
                             >
-                              <Edit2 className="w-3 h-3" />
+                              <Edit2 className="w-3 h-3" aria-hidden="true" />
                             </motion.button>
                             <motion.button
+                              type="button"
                               whileHover={{ scale: 1.1 }}
                               whileTap={{ scale: 0.9 }}
                               onClick={() => handleDeleteService(svc.id)}
                               disabled={isDeleting}
+                              aria-label={`Delete ${svc.name}`}
                               className="p-1.5 rounded-lg glass border border-white/10 text-gray-400 hover:text-red-400 hover:border-red-400/30 transition-all disabled:opacity-50"
                             >
-                              {isDeleting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                              {isDeleting ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Trash2 className="w-3 h-3" aria-hidden="true" />}
                             </motion.button>
                           </div>
                         </div>
@@ -1451,6 +1528,7 @@ export default function ShopOwnerDashboard() {
                 </div>
                 <div className="flex items-center gap-2">
                   <motion.button
+                    type="button"
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
                     onClick={() => {
@@ -1459,15 +1537,17 @@ export default function ShopOwnerDashboard() {
                     }}
                     className="p-2 rounded-lg bg-[#a855f7] text-white text-xs flex items-center gap-1 hover:bg-[#9333ea] transition-colors"
                   >
-                    <Plus className="w-3 h-3" />
+                    <Plus className="w-3 h-3" aria-hidden="true" />
                     Add
                   </motion.button>
                   <button
+                    type="button"
                     onClick={fetchData}
                     disabled={dataLoading}
+                    aria-label="Refresh services and stylists"
                     className="p-2 rounded-lg glass border border-white/10 text-gray-400 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50"
                   >
-                    <RefreshCw className={`w-4 h-4 ${dataLoading ? "animate-spin" : ""}`} />
+                    <RefreshCw className={`w-4 h-4 ${dataLoading ? "animate-spin" : ""}`} aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -1486,14 +1566,16 @@ export default function ShopOwnerDashboard() {
                       <input
                         type="text"
                         placeholder="Stylist name"
+                        aria-label="Stylist name"
                         value={stylistFormData.name}
                         onChange={(e) => setStylistFormData((prev) => ({ ...prev, name: e.target.value }))}
                         className="w-full px-3 py-2 rounded-lg input-glass text-sm"
                       />
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="text-[10px] text-gray-500">Start Time</label>
+                          <label htmlFor="add-stylist-start" className="text-[10px] text-gray-500">Start Time</label>
                           <input
+                            id="add-stylist-start"
                             type="time"
                             value={stylistFormData.work_start}
                             onChange={(e) => setStylistFormData((prev) => ({ ...prev, work_start: e.target.value }))}
@@ -1501,8 +1583,9 @@ export default function ShopOwnerDashboard() {
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-gray-500">End Time</label>
+                          <label htmlFor="add-stylist-end" className="text-[10px] text-gray-500">End Time</label>
                           <input
+                            id="add-stylist-end"
                             type="time"
                             value={stylistFormData.work_end}
                             onChange={(e) => setStylistFormData((prev) => ({ ...prev, work_end: e.target.value }))}
@@ -1512,16 +1595,18 @@ export default function ShopOwnerDashboard() {
                       </div>
                       <div className="flex items-center gap-2">
                         <motion.button
+                          type="button"
                           whileHover={{ scale: 1.02 }}
                           whileTap={{ scale: 0.98 }}
                           onClick={handleAddStylist}
                           disabled={stylistLoading || !stylistFormData.name.trim()}
                           className="flex-1 px-3 py-2 rounded-lg bg-[#a855f7] text-white text-xs font-medium flex items-center justify-center gap-1 disabled:opacity-50 hover:bg-[#9333ea]"
                         >
-                          {stylistLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                          {stylistLoading ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Check className="w-3 h-3" aria-hidden="true" />}
                           Save
                         </motion.button>
                         <motion.button
+                          type="button"
                           whileHover={{ scale: 1.02 }}
                           whileTap={{ scale: 0.98 }}
                           onClick={() => setShowAddStylist(false)}
@@ -1565,8 +1650,9 @@ export default function ShopOwnerDashboard() {
                           <div className="text-sm font-medium text-white">{stylist.name}</div>
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="text-[10px] text-gray-500">Start Time</label>
+                              <label htmlFor={`edit-stylist-start-${stylist.id}`} className="text-[10px] text-gray-500">Start Time</label>
                               <input
+                                id={`edit-stylist-start-${stylist.id}`}
                                 type="time"
                                 value={stylistFormData.work_start}
                                 onChange={(e) => setStylistFormData((prev) => ({ ...prev, work_start: e.target.value }))}
@@ -1574,8 +1660,9 @@ export default function ShopOwnerDashboard() {
                               />
                             </div>
                             <div>
-                              <label className="text-[10px] text-gray-500">End Time</label>
+                              <label htmlFor={`edit-stylist-end-${stylist.id}`} className="text-[10px] text-gray-500">End Time</label>
                               <input
+                                id={`edit-stylist-end-${stylist.id}`}
                                 type="time"
                                 value={stylistFormData.work_end}
                                 onChange={(e) => setStylistFormData((prev) => ({ ...prev, work_end: e.target.value }))}
@@ -1585,16 +1672,18 @@ export default function ShopOwnerDashboard() {
                           </div>
                           <div className="flex items-center gap-2">
                             <motion.button
+                              type="button"
                               whileHover={{ scale: 1.02 }}
                               whileTap={{ scale: 0.98 }}
                               onClick={() => handleUpdateStylistHours(stylist.id)}
                               disabled={stylistLoading}
                               className="flex-1 px-3 py-2 rounded-lg bg-[#a855f7] text-white text-xs font-medium flex items-center justify-center gap-1 disabled:opacity-50 hover:bg-[#9333ea]"
                             >
-                              {stylistLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                              {stylistLoading ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Save className="w-3 h-3" aria-hidden="true" />}
                               Save
                             </motion.button>
                             <motion.button
+                              type="button"
                               whileHover={{ scale: 1.02 }}
                               whileTap={{ scale: 0.98 }}
                               onClick={() => setEditingStylistId(null)}
@@ -1622,6 +1711,7 @@ export default function ShopOwnerDashboard() {
                             <div className="flex flex-col gap-2">
                               <div className="flex items-center gap-1">
                                 <motion.button
+                                  type="button"
                                   whileHover={{ scale: 1.1 }}
                                   whileTap={{ scale: 0.9 }}
                                   onClick={() => {
@@ -1632,18 +1722,21 @@ export default function ShopOwnerDashboard() {
                                       work_end: stylist.work_end,
                                     });
                                   }}
+                                  aria-label={`Edit ${stylist.name} hours`}
                                   className="p-1.5 rounded-lg glass border border-white/10 text-gray-400 hover:text-[#a855f7] hover:border-[#a855f7]/30 transition-all"
                                 >
-                                  <Edit2 className="w-3 h-3" />
+                                  <Edit2 className="w-3 h-3" aria-hidden="true" />
                                 </motion.button>
                                 <motion.button
+                                  type="button"
                                   whileHover={{ scale: 1.1 }}
                                   whileTap={{ scale: 0.9 }}
                                   onClick={() => handleDeleteStylist(stylist.id)}
                                   disabled={isDeleting}
+                                  aria-label={`Delete ${stylist.name}`}
                                   className="p-1.5 rounded-lg glass border border-white/10 text-gray-400 hover:text-red-400 hover:border-red-400/30 transition-all disabled:opacity-50"
                                 >
-                                  {isDeleting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                                  {isDeleting ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Trash2 className="w-3 h-3" aria-hidden="true" />}
                                 </motion.button>
                               </div>
                               <PinStatusButton
@@ -1654,6 +1747,7 @@ export default function ShopOwnerDashboard() {
                               />
                               <button
                                 type="button"
+                                aria-expanded={stylistTimeOff.openStylistId === stylist.id}
                                 onClick={() => stylistTimeOff.toggleStylistTimeOff(stylist.id)}
                                 className="text-[11px] px-2 py-1 rounded-full glass border border-white/10 text-gray-400 hover:bg-white/10 hover:text-white transition-all"
                               >
