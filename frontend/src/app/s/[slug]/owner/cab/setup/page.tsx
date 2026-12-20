@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { motion } from "framer-motion";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth, useUser } from "@clerk/nextjs";
@@ -14,8 +14,6 @@ import {
   Check,
   AlertCircle,
   DollarSign,
-  RefreshCw,
-  LogIn,
 } from "lucide-react";
 import {
   getShopBySlug,
@@ -23,7 +21,6 @@ import {
   isApiError,
   type Shop,
 } from "@/lib/api";
-import { useApiClient } from "@/lib/api.client";
 
 // Auth status from debug endpoint
 interface AuthStatus {
@@ -43,7 +40,6 @@ export default function CabOwnerSetupPage() {
   // Clerk Auth
   const { isLoaded: authLoaded, isSignedIn, userId: clerkUserId } = useAuth();
   const { user: clerkUser } = useUser();
-  const apiClient = useApiClient();
 
   // Auth & shop state
   const userId = authLoaded && isSignedIn ? clerkUserId ?? null : null;
@@ -92,6 +88,16 @@ export default function CabOwnerSetupPage() {
 
     if (slug) {
       loadShop();
+    }
+  }, [slug]);
+
+  // Fetch auth status for debugging
+  const fetchAuthStatus = useCallback(async () => {
+    try {
+      const status = await apiFetch<AuthStatus>(`/s/${slug}/owner/auth-status`);
+      setAuthStatus(status);
+    } catch (err) {
+      console.error('[Cab Setup] Could not fetch auth status:', err);
     }
   }, [slug]);
 
@@ -147,17 +153,7 @@ export default function CabOwnerSetupPage() {
     if (userId && shop) {
       checkExisting();
     }
-  }, [slug, userId, shop]);
-
-  // Fetch auth status for debugging
-  const fetchAuthStatus = async () => {
-    try {
-      const status = await apiFetch<AuthStatus>(`/s/${slug}/owner/auth-status`);
-      setAuthStatus(status);
-    } catch (err) {
-      console.error('[Cab Setup] Could not fetch auth status:', err);
-    }
-  };
+  }, [slug, userId, shop, fetchAuthStatus]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

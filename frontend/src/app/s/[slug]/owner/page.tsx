@@ -3,20 +3,16 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useParams, useRouter } from "next/navigation";
-import { useAuth, useUser, SignOutButton } from "@clerk/nextjs";
+import { useAuth } from "@clerk/nextjs";
 import {
-  MessageSquare,
   Send,
   Sparkles,
   Calendar,
   Clock,
-  User,
   Users,
   Scissors,
   Tag,
-  Phone,
   Store,
-  ChevronRight,
   X,
   Plus,
   AlertCircle,
@@ -26,9 +22,6 @@ import {
   LogOut,
   RefreshCw,
   Loader2,
-  Lock,
-  Unlock,
-  Search,
   Edit2,
   Trash2,
   Check,
@@ -46,7 +39,6 @@ import {
   getErrorMessage,
   isApiError,
   type Shop,
-  type ShopInfo,
   type Service,
   type Stylist,
 } from "@/lib/api";
@@ -122,7 +114,6 @@ export default function ShopOwnerDashboard() {
 
   // Clerk Auth - primary auth source
   const { isLoaded: authLoaded, isSignedIn, userId: clerkUserId, getToken, signOut } = useAuth();
-  const { user: clerkUser } = useUser();
 
   // Auth & Shop State
   const userId = authLoaded && isSignedIn ? clerkUserId ?? null : null;
@@ -268,6 +259,12 @@ export default function ShopOwnerDashboard() {
     }
   }, [shop, slug]);
 
+  const { fetchPromos } = promos;
+  const { fetchCallSummaries } = callSummaries;
+  const { fetchPendingRequests } = timeOffRequests;
+  const { fetchBookingCounts } = serviceBookings;
+  const { fetchAllPinStatuses } = pinManagement;
+
   useEffect(() => {
     if (shop) {
       fetchData();
@@ -277,21 +274,35 @@ export default function ShopOwnerDashboard() {
   // Fetch authenticated owner resources once both shop and Clerk session are ready
   useEffect(() => {
     if (shop && authLoaded && isSignedIn) {
-      promos.fetchPromos();
-      analytics.fetchSummary();
-      // Schedule will be fetched when user clicks on Schedule tab
-      callSummaries.fetchCallSummaries();
-      timeOffRequests.fetchPendingRequests();
-      serviceBookings.fetchBookingCounts();
+      fetchPromos();
+      fetchCallSummaries();
+      fetchPendingRequests();
+      fetchBookingCounts();
     }
+  }, [
+    shop,
+    authLoaded,
+    isSignedIn,
+    fetchPromos,
+    fetchCallSummaries,
+    fetchPendingRequests,
+    fetchBookingCounts,
+  ]);
+
+  // Fetch initial analytics summary once per shop and Clerk session (range changes call changeRange directly)
+  useEffect(() => {
+    if (shop && authLoaded && isSignedIn) {
+      analytics.fetchSummary();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initial 7d load only; range updates invoke analytics.changeRange directly
   }, [shop, authLoaded, isSignedIn]);
 
   // Fetch PIN statuses when stylists and Clerk session are ready
   useEffect(() => {
     if (stylists.length > 0 && authLoaded && isSignedIn) {
-      pinManagement.fetchAllPinStatuses(stylists.map((s) => s.id));
+      fetchAllPinStatuses(stylists.map((s) => s.id));
     }
-  }, [stylists, authLoaded, isSignedIn]);
+  }, [stylists, authLoaded, isSignedIn, fetchAllPinStatuses]);
 
   // ──────────────────────────────────────────────────────────
   // CRUD State for Services
@@ -911,6 +922,7 @@ export default function ShopOwnerDashboard() {
             )}
             {schedule.selectedBooking.preferred_style_image_url && (
               <div className="rounded-xl overflow-hidden border border-white/10 bg-black/30">
+                {/* eslint-disable-next-line @next/next/no-img-element -- dynamic customer style reference URL */}
                 <img
                   src={schedule.selectedBooking.preferred_style_image_url}
                   alt="Preferred style"

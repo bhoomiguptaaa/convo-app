@@ -3,12 +3,11 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useParams, useRouter } from "next/navigation";
-import { useAuth, useUser } from "@clerk/nextjs";
+import { useAuth } from "@clerk/nextjs";
 import {
   Car,
   MapPin,
   Clock,
-  DollarSign,
   Check,
   X,
   ArrowLeft,
@@ -26,7 +25,6 @@ import {
   WifiOff,
   ShieldOff,
   ServerOff,
-  CheckCircle2,
   LogOut,
   Settings,
 } from "lucide-react";
@@ -37,13 +35,9 @@ import {
   isApiError,
   type Shop,
 } from "@/lib/api";
-import { useApiClient } from "@/lib/api.client";
 import { CabSummaryBar } from "@/components/owner/CabSummaryBar";
 import { PricingSettings } from "@/components/owner/PricingSettings";
 import { SignOutButton } from "@clerk/nextjs";
-
-// Check if we're in development mode
-const isDev = process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_CAB_DEV_TOOLS === "true";
 
 // Error types for structured error handling
 type ErrorType = "auth" | "permission" | "not_found" | "network" | "server" | "validation" | null;
@@ -210,19 +204,13 @@ export default function CabManagementPage() {
 
   // Clerk Auth
   const { isLoaded: authLoaded, isSignedIn, userId: clerkUserId } = useAuth();
-  const { user: clerkUser } = useUser();
-  const apiClient = useApiClient();
 
   // Auth & Shop State - Clerk user ID only
   const userId = authLoaded && isSignedIn ? clerkUserId ?? null : null;
   const [shop, setShop] = useState<Shop | null>(null);
   const [shopLoading, setShopLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [authErrorType, setAuthErrorType] = useState<ErrorType>(null);
-  
-  // Cab Owner State
-  const [cabOwner, setCabOwner] = useState<CabOwner | null>(null);
-  const [cabOwnerLoading, setCabOwnerLoading] = useState(true);
+  const [authErrorType] = useState<ErrorType>(null);
 
   // Tab & Data State
   const [activeTab, setActiveTab] = useState<TabType>("rides");
@@ -232,9 +220,6 @@ export default function CabManagementPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorType, setErrorType] = useState<ErrorType>(null);
-  
-  // Dev Tools State
-  const [creatingTestBooking, setCreatingTestBooking] = useState(false);
 
   // Modal State
   const [selectedBooking, setSelectedBooking] = useState<CabBooking | null>(null);
@@ -299,11 +284,9 @@ export default function CabManagementPage() {
   useEffect(() => {
     async function checkCabOwner() {
       if (!userId || !shop) return;
-      setCabOwnerLoading(true);
-      
+
       try {
-        const data = await apiFetch<CabOwner>(`/s/${slug}/owner/cab/owner`);
-        setCabOwner(data);
+        await apiFetch<CabOwner>(`/s/${slug}/owner/cab/owner`);
       } catch (err) {
         if (isApiError(err) && err.status === 404) {
           // No cab owner - this is expected for shops without cab services
@@ -313,8 +296,6 @@ export default function CabManagementPage() {
         }
         // Only log unexpected errors
         console.error("Error checking cab owner:", err);
-      } finally {
-        setCabOwnerLoading(false);
       }
     }
     
@@ -485,57 +466,6 @@ export default function CabManagementPage() {
       fetchDrivers();
     }
   }, [userId, activeTab, fetchRequests, fetchRides, fetchDrivers]);
-
-  // ──────────────────────────────────────────────────────────
-  // DEV Test Tools
-  // ──────────────────────────────────────────────────────────
-
-  const createTestBooking = async () => {
-    if (!isDev || !userId) return;
-    setCreatingTestBooking(true);
-
-    try {
-      // Create pickup time as ISO datetime (tomorrow at 10:00 AM)
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      tomorrow.setHours(10, 0, 0, 0);
-
-      const testBooking = {
-        // Required fields matching CabBookingCreateRequest
-        pickup_text: "123 Main St, Phoenix, AZ 85001",
-        drop_text: "Phoenix Sky Harbor Airport, PHX, Phoenix, AZ",
-        pickup_time: tomorrow.toISOString(),
-        vehicle_type: "SEDAN_4",
-        
-        // Optional customer info
-        customer_name: "Test Passenger",
-        customer_email: "test@example.com",
-        customer_phone: "+16025551234",
-        passengers: 2,
-        luggage: 1,
-        notes: "[DEV TEST] Auto-generated test booking",
-      };
-
-      console.log('[Test Booking] Submitting:', testBooking);
-
-      await apiFetch(`/s/${slug}/cab/book`, {
-        method: "POST",
-        body: testBooking,
-        skipAuth: true, // Public booking endpoint doesn't need auth
-      });
-
-      console.log('[Test Booking] Success!');
-      // Refresh requests
-      fetchRequests();
-    } catch (err) {
-      console.error("Error creating test booking:", err);
-      const { type, message } = classifyError(err);
-      setError(typeof message === 'string' ? message : 'Failed to create test booking');
-      setErrorType(type);
-    } finally {
-      setCreatingTestBooking(false);
-    }
-  };
 
   // ──────────────────────────────────────────────────────────
   // Actions
@@ -726,47 +656,6 @@ export default function CabManagementPage() {
       await fetchRides();
     } catch (err) {
       console.error("Error assigning driver:", err);
-      const { type, message } = classifyError(err);
-      setError(message);
-      setErrorType(type);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleCompleteRide = async (bookingId: string) => {
-    if (!userId || !bookingId) {
-      setError("Invalid booking ID");
-      setErrorType("validation");
-      return;
-    }
-    setActionLoading(true);
-
-    try {
-      const response: Record<string, unknown> = await apiFetch(
-        `/s/${slug}/owner/cab/rides/${bookingId}/complete`,
-        {
-          method: "POST",
-        }
-      );
-
-      // Update the selected booking with the new status
-      if (selectedBooking) {
-        setSelectedBooking({
-          ...selectedBooking,
-          status: "COMPLETED",
-        });
-      }
-
-      // Refresh the rides list
-      await fetchRides();
-      
-      // Close the modal after a short delay to show the success state
-      setTimeout(() => {
-        setSelectedBooking(null);
-      }, 500);
-    } catch (err) {
-      console.error("Error completing ride:", err);
       const { type, message } = classifyError(err);
       setError(message);
       setErrorType(type);

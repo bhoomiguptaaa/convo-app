@@ -32,7 +32,7 @@ interface OwnerShopSummary {
 export default function OwnerLandingPage() {
   const router = useRouter();
   const { user, isLoaded } = useUser();
-  const apiClient = useApiClient();
+  const { fetch: authFetch } = useApiClient();
   const [userShops, setUserShops] = useState<OwnerShopSummary[]>([]);
   const [loadingShops, setLoadingShops] = useState(false);
   const [showShopsDropdown, setShowShopsDropdown] = useState(false);
@@ -52,7 +52,7 @@ export default function OwnerLandingPage() {
       try {
         console.log("Fetching shops for user:", currentUserId);
         // Use authenticated client so Clerk token is included
-        const shops = await apiClient.fetch<OwnerShopSummary[]>(`/users/${currentUserId}/shops`);
+        const shops = await authFetch<OwnerShopSummary[]>(`/users/${currentUserId}/shops`);
 
         if (isMounted) {
           setUserShops(Array.isArray(shops) ? shops : []);
@@ -74,7 +74,7 @@ export default function OwnerLandingPage() {
     return () => {
       isMounted = false;
     };
-  }, [isLoaded, userId]); // Removed apiClient from dependencies
+  }, [isLoaded, userId, authFetch]);
 
   // Close dropdown when clicking outside
   useEffect(() => {

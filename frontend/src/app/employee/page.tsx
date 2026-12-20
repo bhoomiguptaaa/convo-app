@@ -15,7 +15,7 @@ import {
   AlertCircle,
   WifiOff,
 } from "lucide-react";
-import { getApiBase, apiFetch, isApiError } from "@/lib/api";
+import { apiFetch, isApiError } from "@/lib/api";
 
 type Shop = {
   id: number;

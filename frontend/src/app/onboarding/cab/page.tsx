@@ -8,7 +8,6 @@ import {
   Car,
   User,
   Phone,
-  Mail,
   Clock,
   ArrowRight,
   Sparkles,

@@ -214,22 +214,6 @@ function getPromoDiscountCents(promo: Promo, baseCents: number) {
   return 0;
 }
 
-function applyPromoTotal(
-  baseCents: number,
-  promo: Promo | null,
-  options?: { comboAccepted?: boolean }
-) {
-  if (!promo) {
-    return { totalCents: baseCents, discountCents: 0 };
-  }
-  if (promo.type === "SERVICE_COMBO_PROMO" && !options?.comboAccepted) {
-    return { totalCents: baseCents, discountCents: 0 };
-  }
-  const discount = getPromoDiscountCents(promo, baseCents);
-  const total = Math.max(baseCents - discount, 0);
-  return { totalCents: total, discountCents: discount };
-}
-
 function promoValueForCompare(promo: Promo | null, baseCents: number) {
   if (!promo) return 0;
   if (promo.discount_type === "PERCENT") {
@@ -268,18 +252,16 @@ export default function ChatPage() {
   const [comboChoice, setComboChoice] = useState<"pending" | "accepted" | "declined" | null>(null);
   const [dateStr, setDateStr] = useState<string>(toLocalDateInputValue());
   const [slots, setSlots] = useState<Slot[]>([]);
-  const [slotsLoading, setSlotsLoading] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [selectedTime, setSelectedTime] = useState<string | null>(null); // Time string like "10:00 AM"
 
   const [hold, setHold] = useState<HoldResponse | null>(null);
-  const [holdLoading, setHoldLoading] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [confirmLoading, setConfirmLoading] = useState(false);
 
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerPhone] = useState("");
   
   // Dynamic chips from LLM (e.g., ["Yes", "No"] for date confirmation)
   const [suggestedChips, setSuggestedChips] = useState<string[] | null>(null);
@@ -314,9 +296,7 @@ export default function ChatPage() {
   const pendingSlotRef = useRef<Slot | null>(null); // Store slot while waiting for email
   const pendingDateRef = useRef<string | null>(null);
   const shownPromosRef = useRef<Set<number>>(new Set());
-  const promoMessageShownRef = useRef<boolean>(false);
   const styleFileInputRef = useRef<HTMLInputElement | null>(null);
-  const chatStartPromoCheckedRef = useRef<boolean>(false); // Guard AT_CHAT_START to run once
 
   const promoSessionId = useMemo(() => {
     if (typeof window === "undefined") return "";
@@ -627,24 +607,6 @@ export default function ChatPage() {
     }
   };
 
-  const handleNameFromChat = (text: string) => {
-    // Try to extract name when user provides it along with email or standalone
-    // Look for patterns like "Name is X", "I'm X", "my name is X", or just a capitalized word before email
-    const namePatterns = [
-      /(?:my name is|name is|i'm|i am)\s+([A-Za-z][a-z]+)/i,
-      /^([A-Za-z][a-z]+)\s+(?:and|,)/i,  // "Ash and ash@gmail.com"
-      /^([A-Za-z][a-z]+)$/i,  // Just a name by itself
-    ];
-    for (const pattern of namePatterns) {
-      const match = text.match(pattern);
-      if (match && match[1]) {
-        const normalizedName = match[1].trim();
-        setCustomerName(normalizedName.charAt(0).toUpperCase() + normalizedName.slice(1));
-        return;
-      }
-    }
-  };
-
   const renderPromoCopy = (promo: Promo) => {
     const comboIds = Array.isArray(promo.constraints_json?.combo_service_ids)
       ? (promo.constraints_json?.combo_service_ids as number[])
@@ -869,6 +831,7 @@ export default function ChatPage() {
       setStageToSlot: stage === "SELECT_SLOT",
       secondaryServiceId: comboChoice === "accepted" ? comboOtherServiceId : null,
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadSlots is recreated per render and keying on selectedService?.id prevents infinite slot refetches
   }, [comboChoice, comboOtherServiceId, selectedService?.id, dateStr, stage]);
 
   useEffect(() => {
@@ -877,6 +840,7 @@ export default function ChatPage() {
       return;
     }
     fetchLastPreferredStyle(customerEmail.trim(), selectedService.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally triggers only when selectedService?.id or customerEmail changes
   }, [selectedService?.id, customerEmail]);
 
   // Load services on mount
@@ -894,6 +858,7 @@ export default function ChatPage() {
       }
     }
     loadServices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only initial service load using initial customerEmail snapshot
   }, []);
 
   // Slots are loaded only when the user picks a date (guardrailed flow).
@@ -904,7 +869,6 @@ export default function ChatPage() {
     options?: { announce?: boolean; setStageToSlot?: boolean; secondaryServiceId?: number | null }
   ): Promise<Slot[]> {
     setDateStr(date);
-    setSlotsLoading(true);
     setSlots([]);
     setSelectedSlot(null);
     // Only set stage to SELECT_SLOT if not explicitly disabled
@@ -938,8 +902,6 @@ export default function ChatPage() {
       if (options?.setStageToSlot !== false) {
         setStage("SELECT_DATE");
       }
-    } finally {
-      setSlotsLoading(false);
     }
     return fetchedSlots;
   }
@@ -1792,7 +1754,6 @@ export default function ChatPage() {
     const announceHold = args.announce !== false;
     const autoConfirm = Boolean(args.autoConfirm);
 
-    setHoldLoading(true);
     try {
       setStage("HOLDING");
       const [holdHour, holdMinute] = args.startTime.split(":").map(Number);
@@ -1873,25 +1834,7 @@ export default function ChatPage() {
     } catch {
       appendAssistantMessage("I had trouble reserving that slot. Please try again or pick another time.");
       setStage("SELECT_SLOT");
-    } finally {
-      setHoldLoading(false);
     }
-  }
-
-  async function holdSlot() {
-    if (!selectedService || !selectedSlot) return;
-
-    const start = new Date(selectedSlot.start_time);
-    const hh = String(start.getHours()).padStart(2, "0");
-    const mm = String(start.getMinutes()).padStart(2, "0");
-
-    await createHoldRequest({
-      serviceId: selectedService.id,
-      stylistId: selectedSlot.stylist_id,
-      date: dateStr,
-      startTime: `${hh}:${mm}`,
-      slot: selectedSlot,
-    });
   }
 
   async function confirmBooking(bookingId?: string) {
@@ -2162,6 +2105,7 @@ export default function ChatPage() {
               )}
               {selectedTrackBooking.preferred_style_image_url && (
                 <div className="rounded-xl overflow-hidden border border-white/10 glass">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- dynamic customer style reference URL */}
                   <img
                     src={selectedTrackBooking.preferred_style_image_url}
                     alt="Preferred style"
@@ -2362,6 +2306,7 @@ export default function ChatPage() {
                       >
                         {styleDraftImageUrl && (
                           <div className="rounded-xl overflow-hidden border border-white/10 glass">
+                            {/* eslint-disable-next-line @next/next/no-img-element -- dynamic uploaded style draft image URL */}
                             <img
                               src={styleDraftImageUrl}
                               alt="Preferred style"

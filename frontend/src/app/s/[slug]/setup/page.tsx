@@ -12,8 +12,6 @@ import {
   ChevronRight,
   Plus,
   X,
-  Clock,
-  DollarSign,
   Sparkles,
   ArrowRight,
   Loader2,

@@ -4,7 +4,7 @@
  */
 
 import { useState, useCallback, useMemo } from "react";
-import type { OwnerSchedule, OwnerStylist, ScheduleBooking } from "@/lib/owner-types";
+import type { OwnerSchedule, ScheduleBooking } from "@/lib/owner-types";
 import { SLOT_MINUTES } from "@/lib/owner-types";
 import { getApiBase, getTimezoneOffset, parseTimeToMinutes, minutesToTimeValue } from "@/lib/owner-utils";
 import { useGetAuthToken } from "@/lib/api.client";

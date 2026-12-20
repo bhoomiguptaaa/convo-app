@@ -74,7 +74,8 @@ export function useOwnerStylistTimeOff(shopSlug?: string) {
   const refreshStylistTimeOff = useCallback(async (stylistId: number) => {
     // Force refresh by clearing cache first
     setTimeOffEntries((prev) => {
-      const { [stylistId]: _, ...rest } = prev;
+      const rest = { ...prev };
+      delete rest[stylistId];
       return rest;
     });
     return fetchTimeOffForStylist(stylistId);

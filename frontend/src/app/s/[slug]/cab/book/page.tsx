@@ -1,13 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { useParams, useRouter } from "next/navigation";
 import {
   Car,
   MapPin,
   Calendar,
-  Clock,
   Users,
   Briefcase,
   Plane,

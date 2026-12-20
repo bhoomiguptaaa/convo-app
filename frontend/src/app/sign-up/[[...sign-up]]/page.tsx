@@ -85,7 +85,6 @@ function SignUpContent() {
   // Determine where to go after sign up
   // Priority: redirect_url param > default onboarding
   const afterSignUpUrl = redirectUrl || "/onboarding";
-  const afterSignInUrl = redirectUrl || "/onboarding";
   
   return (
     <div className="min-h-screen bg-[#0a0e1a] flex items-center justify-center p-4 relative overflow-hidden">

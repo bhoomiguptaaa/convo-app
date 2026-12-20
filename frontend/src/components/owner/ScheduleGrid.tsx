@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { OwnerStylist, ScheduleBooking, ScheduleTimeOff } from "@/lib/owner-types";
 import { SLOT_MINUTES, ROW_HEIGHT } from "@/lib/owner-types";
-import { parseTimeToMinutes, minutesToTimeLabel, minutesToTimeValue } from "@/lib/owner-utils";
+import { parseTimeToMinutes, minutesToTimeLabel } from "@/lib/owner-utils";
 
 interface ScheduleGridProps {
   date: string;
@@ -108,6 +108,7 @@ export function ScheduleGrid({
             )}
             {selectedBooking.preferred_style_image_url && (
               <div className="rounded-xl overflow-hidden border border-white/10 bg-black/30">
+                {/* eslint-disable-next-line @next/next/no-img-element -- dynamic customer style reference URL */}
                 <img
                   src={selectedBooking.preferred_style_image_url}
                   alt="Preferred style"

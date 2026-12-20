@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -26,7 +26,7 @@ import {
   Sparkles,
   Heart,
   Star,
-  Image,
+  Image as ImageIcon,
   Building2,
   ArrowLeft,
 } from "lucide-react";
@@ -133,7 +133,6 @@ export default function ShopScopedEmployeePage() {
   // Auth state
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [token, setToken] = useState<string | null>(null);
-  const [stylistId, setStylistId] = useState<number | null>(null);
   const [stylistName, setStylistName] = useState<string>("");
   const [shopName, setShopName] = useState<string>("");
 
@@ -180,7 +179,6 @@ export default function ShopScopedEmployeePage() {
       const savedShopName = localStorage.getItem(`employee_shop_name_${shopSlug}`);
       if (savedToken && savedId) {
         setToken(savedToken);
-        setStylistId(parseInt(savedId));
         setStylistName(savedName || "");
         setShopName(savedShopName || shopSlug);
         setIsLoggedIn(true);
@@ -188,28 +186,20 @@ export default function ShopScopedEmployeePage() {
     }
   }, [shopSlug]);
 
-  // Fetch stylists for login
-  useEffect(() => {
-    if (!isLoggedIn && shopSlug) {
-      fetchStylists();
-    }
-  }, [isLoggedIn, shopSlug]);
+  const handleLogout = useCallback(() => {
+    setIsLoggedIn(false);
+    setToken(null);
+    setStylistName("");
+    setShopName("");
+    setSchedule(null);
+    setTimeOffRequests([]);
+    localStorage.removeItem(`employee_token_${shopSlug}`);
+    localStorage.removeItem(`employee_stylist_id_${shopSlug}`);
+    localStorage.removeItem(`employee_stylist_name_${shopSlug}`);
+    localStorage.removeItem(`employee_shop_name_${shopSlug}`);
+  }, [shopSlug]);
 
-  // Fetch schedule when logged in or date changes
-  useEffect(() => {
-    if (isLoggedIn && token && shopSlug) {
-      fetchSchedule();
-    }
-  }, [isLoggedIn, token, scheduleDate, shopSlug]);
-
-  // Fetch time off when logged in
-  useEffect(() => {
-    if (isLoggedIn && token && shopSlug) {
-      fetchTimeOffRequests();
-    }
-  }, [isLoggedIn, token, shopSlug]);
-
-  async function fetchStylists() {
+  const fetchStylists = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE}/s/${shopSlug}/employee/stylists-for-login`);
       if (res.ok) {
@@ -225,7 +215,64 @@ export default function ShopScopedEmployeePage() {
       console.error("Failed to fetch stylists:", err);
       setLoginError("Connection error. Please try again.");
     }
-  }
+  }, [shopSlug]);
+
+  const fetchSchedule = useCallback(async () => {
+    setScheduleLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/s/${shopSlug}/employee/schedule?date_str=${scheduleDate}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data: ScheduleResponse = await res.json();
+        setSchedule(data);
+      } else if (res.status === 401) {
+        handleLogout();
+      }
+    } catch (err) {
+      console.error("Failed to fetch schedule:", err);
+    } finally {
+      setScheduleLoading(false);
+    }
+  }, [shopSlug, scheduleDate, token, handleLogout]);
+
+  const fetchTimeOffRequests = useCallback(async () => {
+    setTimeOffLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/s/${shopSlug}/employee/time-off`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data: TimeOffRequest[] = await res.json();
+        setTimeOffRequests(data);
+      }
+    } catch (err) {
+      console.error("Failed to fetch time-off requests:", err);
+    } finally {
+      setTimeOffLoading(false);
+    }
+  }, [shopSlug, token]);
+
+  // Fetch stylists for login
+  useEffect(() => {
+    if (!isLoggedIn && shopSlug) {
+      fetchStylists();
+    }
+  }, [isLoggedIn, shopSlug, fetchStylists]);
+
+  // Fetch schedule when logged in or date changes
+  useEffect(() => {
+    if (isLoggedIn && token && shopSlug) {
+      fetchSchedule();
+    }
+  }, [isLoggedIn, token, shopSlug, fetchSchedule]);
+
+  // Fetch time off when logged in
+  useEffect(() => {
+    if (isLoggedIn && token && shopSlug) {
+      fetchTimeOffRequests();
+    }
+  }, [isLoggedIn, token, shopSlug, fetchTimeOffRequests]);
 
   async function handleLogin() {
     if (!selectedStylistId || !pin.trim()) {
@@ -247,7 +294,6 @@ export default function ShopScopedEmployeePage() {
       }
       const data = await res.json();
       setToken(data.token);
-      setStylistId(data.stylist_id);
       setStylistName(data.stylist_name);
       setShopName(data.shop_name);
       setIsLoggedIn(true);
@@ -257,60 +303,10 @@ export default function ShopScopedEmployeePage() {
       localStorage.setItem(`employee_stylist_name_${shopSlug}`, data.stylist_name);
       localStorage.setItem(`employee_shop_name_${shopSlug}`, data.shop_name);
       setPin("");
-    } catch (err) {
+    } catch {
       setLoginError("Connection error. Please try again.");
     } finally {
       setLoginLoading(false);
-    }
-  }
-
-  function handleLogout() {
-    setIsLoggedIn(false);
-    setToken(null);
-    setStylistId(null);
-    setStylistName("");
-    setShopName("");
-    setSchedule(null);
-    setTimeOffRequests([]);
-    localStorage.removeItem(`employee_token_${shopSlug}`);
-    localStorage.removeItem(`employee_stylist_id_${shopSlug}`);
-    localStorage.removeItem(`employee_stylist_name_${shopSlug}`);
-    localStorage.removeItem(`employee_shop_name_${shopSlug}`);
-  }
-
-  async function fetchSchedule() {
-    setScheduleLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/s/${shopSlug}/employee/schedule?date_str=${scheduleDate}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data: ScheduleResponse = await res.json();
-        setSchedule(data);
-      } else if (res.status === 401) {
-        handleLogout();
-      }
-    } catch (err) {
-      console.error("Failed to fetch schedule:", err);
-    } finally {
-      setScheduleLoading(false);
-    }
-  }
-
-  async function fetchTimeOffRequests() {
-    setTimeOffLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/s/${shopSlug}/employee/time-off`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data: TimeOffRequest[] = await res.json();
-        setTimeOffRequests(data);
-      }
-    } catch (err) {
-      console.error("Failed to fetch time-off requests:", err);
-    } finally {
-      setTimeOffLoading(false);
     }
   }
 
@@ -1175,9 +1171,10 @@ export default function ShopScopedEmployeePage() {
                         preferencesData.preferences.booking_preferred_style_image_url) && (
                         <div className="glass rounded-xl p-4 border border-white/5">
                           <h4 className="text-sm font-medium text-white mb-2 flex items-center gap-2">
-                            <Image className="w-4 h-4" />
+                            <ImageIcon className="w-4 h-4" aria-hidden="true" />
                             Reference Image
                           </h4>
+                          {/* eslint-disable-next-line @next/next/no-img-element -- dynamic customer style reference URL */}
                           <img
                             src={
                               (preferencesData.preferences.booking_preferred_style_image_url ||

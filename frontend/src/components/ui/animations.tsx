@@ -31,15 +31,6 @@ interface StaggeredContainerProps {
   staggerDelay?: number;
 }
 
-const containerVariants: Variants = {
-  hidden: {},
-  visible: {
-    transition: {
-      staggerChildren: 0.1,
-    },
-  },
-};
-
 export function StaggeredContainer({
   children,
   className = "",

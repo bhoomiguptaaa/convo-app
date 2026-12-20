@@ -4,7 +4,6 @@ import React, { useState, useCallback } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  MessageSquare,
   Send,
   ChevronDown,
   ChevronRight,
@@ -12,7 +11,6 @@ import {
   CheckCircle,
   ExternalLink,
   Clock,
-  User,
   Phone,
   Scissors,
   Sparkles,

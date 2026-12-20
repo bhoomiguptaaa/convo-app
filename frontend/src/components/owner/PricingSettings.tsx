@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { DollarSign, Edit2, Check, X, AlertCircle } from "lucide-react";
 import { apiFetch, isApiError } from "@/lib/api";
 
@@ -34,11 +34,7 @@ export function PricingSettings({ slug }: PricingSettingsProps) {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  useEffect(() => {
-    fetchPricing();
-  }, [slug]);
-
-  const fetchPricing = async () => {
+  const fetchPricing = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -51,7 +47,11 @@ export function PricingSettings({ slug }: PricingSettingsProps) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [slug]);
+
+  useEffect(() => {
+    fetchPricing();
+  }, [fetchPricing]);
 
   const handleSave = async () => {
     if (!newRate || isNaN(parseFloat(newRate))) {

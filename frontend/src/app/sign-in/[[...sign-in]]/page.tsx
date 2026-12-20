@@ -96,7 +96,6 @@ function SignInContent() {
   const redirectUrl = searchParams.get("redirect_url");
   
   const afterSignInUrl = redirectUrl || "/onboarding";
-  const afterSignUpUrl = redirectUrl || "/onboarding";
   
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#0a0e1a] p-6 relative overflow-hidden">

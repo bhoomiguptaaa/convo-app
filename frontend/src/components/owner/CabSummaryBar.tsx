@@ -20,7 +20,6 @@ import {
   Car,
   DollarSign,
   TrendingUp,
-  Calendar,
   CheckCircle,
   XCircle,
   BarChart3,
