@@ -35,11 +35,27 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from dotenv import load_dotenv
 load_dotenv()
 
-from sqlalchemy import select, delete
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import delete, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.models import Shop, Service, Stylist
+from app.models import (
+    Booking,
+    Customer,
+    CustomerServicePreference,
+    CustomerStylistPreference,
+    Promo,
+    PromoImpression,
+    RouterAnalytics,
+    Service,
+    ServiceRule,
+    Shop,
+    ShopMember,
+    ShopMemberRole,
+    Stylist,
+    StylistSpecialty,
+    TimeOffBlock,
+    TimeOffRequest,
+)
 
 # ────────────────────────────────────────────────────────────────
 # Configuration
@@ -191,49 +207,182 @@ def get_database_url() -> str:
     return url
 
 
+def create_session_factory():
+    """Create an async SQLAlchemy engine and session factory."""
+    engine = create_async_engine(get_database_url(), echo=False)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    return engine, session_factory
+
+
 async def get_session() -> AsyncSession:
     """Create a database session."""
-    engine = create_async_engine(get_database_url(), echo=False)
-    async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    return async_session()
+    _, session_factory = create_session_factory()
+    return session_factory()
 
 
 # ────────────────────────────────────────────────────────────────
 # Seeding Functions
 # ────────────────────────────────────────────────────────────────
 
+async def get_existing_shop(session: AsyncSession, slug: str, name: str) -> Shop | None:
+    """Fetch an existing shop matching either slug or display name."""
+    stmt = select(Shop).where(or_(Shop.slug == slug, Shop.name == name))
+    result = await session.execute(stmt)
+    return result.scalar_one_or_none()
+
+
 async def shop_exists(session: AsyncSession, slug: str) -> bool:
     """Check if a shop with the given slug exists."""
-    stmt = select(Shop).where(Shop.slug == slug)
+    stmt = select(Shop.id).where(Shop.slug == slug)
     result = await session.execute(stmt)
     return result.scalar_one_or_none() is not None
 
 
 async def clean_test_shops(session: AsyncSession) -> int:
-    """Remove all test shops created by this script."""
-    # Get test shop IDs
-    stmt = select(Shop.id).where(Shop.owner_user_id == TEST_OWNER_ID)
+    """Remove all test shops owned by TEST_OWNER_ID via ShopMember."""
+    stmt = (
+        select(Shop.id)
+        .join(ShopMember, Shop.id == ShopMember.shop_id)
+        .where(ShopMember.user_id == TEST_OWNER_ID)
+        .distinct()
+    )
     result = await session.execute(stmt)
     shop_ids = [row[0] for row in result.fetchall()]
-    
+
     if not shop_ids:
         return 0
-    
-    # Delete services and stylists first (foreign key constraints)
-    for shop_id in shop_ids:
-        await session.execute(delete(Service).where(Service.shop_id == shop_id))
-        await session.execute(delete(Stylist).where(Stylist.shop_id == shop_id))
-    
-    # Delete shops
-    await session.execute(delete(Shop).where(Shop.owner_user_id == TEST_OWNER_ID))
+
+    service_ids = [
+        row[0]
+        for row in (
+            await session.execute(select(Service.id).where(Service.shop_id.in_(shop_ids)))
+        ).fetchall()
+    ]
+    stylist_ids = [
+        row[0]
+        for row in (
+            await session.execute(select(Stylist.id).where(Stylist.shop_id.in_(shop_ids)))
+        ).fetchall()
+    ]
+
+    # Delete child rows in FK-safe order for tables without ON DELETE CASCADE
+    await session.execute(delete(Booking).where(Booking.shop_id.in_(shop_ids)))
+    await session.execute(delete(PromoImpression).where(PromoImpression.shop_id.in_(shop_ids)))
+    await session.execute(delete(Promo).where(Promo.shop_id.in_(shop_ids)))
+    await session.execute(delete(RouterAnalytics).where(RouterAnalytics.shop_id.in_(shop_ids)))
+
+    if service_ids:
+        await session.execute(
+            delete(Booking).where(
+                or_(
+                    Booking.service_id.in_(service_ids),
+                    Booking.secondary_service_id.in_(service_ids),
+                )
+            )
+        )
+        await session.execute(delete(Promo).where(Promo.service_id.in_(service_ids)))
+        await session.execute(delete(RouterAnalytics).where(RouterAnalytics.service_id.in_(service_ids)))
+        await session.execute(delete(ServiceRule).where(ServiceRule.service_id.in_(service_ids)))
+        await session.execute(
+            delete(CustomerServicePreference).where(CustomerServicePreference.service_id.in_(service_ids))
+        )
+
+    if stylist_ids:
+        await session.execute(
+            update(Customer)
+            .where(Customer.preferred_stylist_id.in_(stylist_ids))
+            .values(preferred_stylist_id=None)
+        )
+        await session.execute(
+            delete(CustomerStylistPreference).where(CustomerStylistPreference.stylist_id.in_(stylist_ids))
+        )
+        await session.execute(delete(StylistSpecialty).where(StylistSpecialty.stylist_id.in_(stylist_ids)))
+        await session.execute(delete(TimeOffBlock).where(TimeOffBlock.stylist_id.in_(stylist_ids)))
+        await session.execute(delete(TimeOffRequest).where(TimeOffRequest.stylist_id.in_(stylist_ids)))
+
+    await session.execute(delete(Service).where(Service.shop_id.in_(shop_ids)))
+    await session.execute(delete(Stylist).where(Stylist.shop_id.in_(shop_ids)))
+    await session.execute(delete(ShopMember).where(ShopMember.shop_id.in_(shop_ids)))
+    await session.execute(delete(Shop).where(Shop.id.in_(shop_ids)))
     await session.commit()
-    
+
     return len(shop_ids)
 
 
+async def _add_missing_services_and_stylists(
+    session: AsyncSession, shop_id: int, shop_data: dict
+) -> tuple[int, int]:
+    """Insert missing services and stylists for a shop without duplicating existing ones."""
+    existing_services = {
+        row[0]
+        for row in (
+            await session.execute(select(Service.name).where(Service.shop_id == shop_id))
+        ).fetchall()
+    }
+    added_services = 0
+    for svc_data in shop_data["services"]:
+        if svc_data["name"] not in existing_services:
+            session.add(
+                Service(
+                    shop_id=shop_id,
+                    name=svc_data["name"],
+                    duration_minutes=svc_data["duration"],
+                    price_cents=svc_data["price"],
+                )
+            )
+            added_services += 1
+
+    existing_stylists = {
+        row[0]
+        for row in (
+            await session.execute(select(Stylist.name).where(Stylist.shop_id == shop_id))
+        ).fetchall()
+    }
+    added_stylists = 0
+    for stylist_data in shop_data["stylists"]:
+        if stylist_data["name"] not in existing_stylists:
+            session.add(
+                Stylist(
+                    shop_id=shop_id,
+                    name=stylist_data["name"],
+                    work_start=parse_time(stylist_data["start"]),
+                    work_end=parse_time(stylist_data["end"]),
+                    active=True,
+                )
+            )
+            added_stylists += 1
+
+    return added_services, added_stylists
+
+
+async def sync_existing_shop(session: AsyncSession, shop: Shop, shop_data: dict) -> tuple[int, int]:
+    """Update missing location/profile metadata and add missing services/stylists on an existing shop."""
+    if shop.address is None:
+        shop.address = shop_data["address"]
+    if shop.category is None:
+        shop.category = shop_data["category"]
+    if shop.latitude is None:
+        shop.latitude = shop_data["latitude"]
+    if shop.longitude is None:
+        shop.longitude = shop_data["longitude"]
+    if not shop.timezone:
+        shop.timezone = shop_data["timezone"]
+    if shop.phone_number is None and shop_data.get("phone"):
+        existing_phone = await session.execute(
+            select(Shop.id).where(Shop.phone_number == shop_data["phone"])
+        )
+        if existing_phone.scalar_one_or_none() is None:
+            shop.phone_number = shop_data["phone"]
+
+    added_services, added_stylists = await _add_missing_services_and_stylists(
+        session, shop.id, shop_data
+    )
+    await session.commit()
+    return added_services, added_stylists
+
+
 async def create_shop(session: AsyncSession, shop_data: dict) -> Shop:
-    """Create a shop with services and stylists."""
-    # Create shop
+    """Create a shop owned by TEST_OWNER_ID with services and stylists."""
     shop = Shop(
         name=shop_data["name"],
         slug=shop_data["slug"],
@@ -246,40 +395,28 @@ async def create_shop(session: AsyncSession, shop_data: dict) -> Shop:
     )
     session.add(shop)
     await session.flush()  # Get the shop ID
-    
-    # Create services
-    for svc_data in shop_data["services"]:
-        service = Service(
+
+    session.add(
+        ShopMember(
             shop_id=shop.id,
-            name=svc_data["name"],
-            duration_minutes=svc_data["duration"],
-            price_cents=svc_data["price"],
+            user_id=TEST_OWNER_ID,
+            role=ShopMemberRole.OWNER.value,
         )
-        session.add(service)
-    
-    # Create stylists
-    for stylist_data in shop_data["stylists"]:
-        stylist = Stylist(
-            shop_id=shop.id,
-            name=stylist_data["name"],
-            work_start=parse_time(stylist_data["start"]),
-            work_end=parse_time(stylist_data["end"]),
-            active=True,
-        )
-        session.add(stylist)
-    
+    )
+
+    await _add_missing_services_and_stylists(session, shop.id, shop_data)
     await session.commit()
     return shop
 
 
-async def run_seeding(clean: bool = False, skip_existing: bool = False) -> dict:
+async def seed_test_shops(clean: bool = False, skip_existing: bool = False) -> dict:
     """
     Main seeding function.
-    
+
     Args:
-        clean: If True, delete existing test shops first
-        skip_existing: If True, skip shops that already exist
-    
+        clean: If True, delete existing test shops owned by TEST_OWNER_ID first
+        skip_existing: If True, skip shops that already exist without updating
+
     Returns:
         Summary dict with counts
     """
@@ -288,42 +425,58 @@ async def run_seeding(clean: bool = False, skip_existing: bool = False) -> dict:
     logger.info("=" * 60)
     logger.info(f"Test owner ID: {TEST_OWNER_ID}")
     logger.info("")
-    
-    session = await get_session()
-    
+
+    engine, session_factory = create_session_factory()
+
     try:
-        results = {"created": 0, "skipped": 0, "cleaned": 0}
-        
-        # Clean if requested
-        if clean:
-            logger.info("🧹 Cleaning existing test shops...")
-            cleaned = await clean_test_shops(session)
-            results["cleaned"] = cleaned
-            logger.info(f"  Removed {cleaned} test shop(s)")
+        async with session_factory() as session:
+            results = {"created": 0, "updated": 0, "skipped": 0, "cleaned": 0}
+
+            if clean:
+                logger.info("🧹 Cleaning existing test shops...")
+                cleaned = await clean_test_shops(session)
+                results["cleaned"] = cleaned
+                logger.info(f"  Removed {cleaned} test shop(s)")
+                logger.info("")
+
+            logger.info(f"📍 Seeding {len(TEST_SHOPS)} test shops...")
             logger.info("")
-        
-        # Create shops
-        logger.info(f"📍 Creating {len(TEST_SHOPS)} test shops...")
-        logger.info("")
-        
-        for shop_data in TEST_SHOPS:
-            logger.info(f"  {shop_data['name']}")
-            logger.info(f"    📍 {shop_data['address']}")
-            logger.info(f"    🌐 ({shop_data['latitude']}, {shop_data['longitude']})")
-            
-            if skip_existing and await shop_exists(session, shop_data["slug"]):
-                logger.info(f"    ⏭️  Skipped (already exists)")
-                results["skipped"] += 1
-                continue
-            
-            await create_shop(session, shop_data)
-            logger.info(f"    ✅ Created with {len(shop_data['services'])} services, {len(shop_data['stylists'])} stylists")
-            results["created"] += 1
-        
-        return results
-        
+
+            for shop_data in TEST_SHOPS:
+                logger.info(f"  {shop_data['name']} ({shop_data['slug']})")
+                logger.info(f"    📍 {shop_data['address']}")
+                logger.info(f"    🌐 ({shop_data['latitude']}, {shop_data['longitude']})")
+
+                existing_shop = await get_existing_shop(
+                    session, shop_data["slug"], shop_data["name"]
+                )
+                if existing_shop is not None:
+                    if skip_existing:
+                        logger.info("    ⏭️  Skipped (already exists)")
+                        results["skipped"] += 1
+                        continue
+
+                    added_svcs, added_stylists = await sync_existing_shop(
+                        session, existing_shop, shop_data
+                    )
+                    logger.info(
+                        f"    🔄 Updated existing shop (added {added_svcs} services, {added_stylists} stylists)"
+                    )
+                    results["updated"] += 1
+                    continue
+
+                await create_shop(session, shop_data)
+                logger.info(
+                    f"    ✅ Created with {len(shop_data['services'])} services, {len(shop_data['stylists'])} stylists"
+                )
+                results["created"] += 1
+
+            return results
     finally:
-        await session.close()
+        await engine.dispose()
+
+
+run_seeding = seed_test_shops
 
 
 def print_summary(results: dict) -> None:
@@ -335,6 +488,8 @@ def print_summary(results: dict) -> None:
     if results["cleaned"] > 0:
         logger.info(f"  Cleaned:  {results['cleaned']} shop(s) 🧹")
     logger.info(f"  Created:  {results['created']} shop(s) ✅")
+    if results.get("updated", 0) > 0:
+        logger.info(f"  Updated:  {results['updated']} shop(s) 🔄")
     logger.info(f"  Skipped:  {results['skipped']} shop(s) ⏭️")
     logger.info("=" * 60)
     logger.info("")
@@ -366,7 +521,7 @@ def main():
     args = parser.parse_args()
     
     try:
-        results = asyncio.run(run_seeding(
+        results = asyncio.run(seed_test_shops(
             clean=args.clean,
             skip_existing=args.skip_existing
         ))
