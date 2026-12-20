@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
+import { useAuth } from "@clerk/nextjs";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MessageSquare,
@@ -193,6 +194,7 @@ function SourceCard({
 // ============================================================================
 
 export default function AskConvo({ apiBase = "http://localhost:8000", onSourceClick }: AskConvoProps) {
+  const { getToken, isSignedIn } = useAuth();
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<AskResponse | null>(null);
@@ -210,9 +212,17 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
     setShowAllSources(false);
     
     try {
+      const token = isSignedIn ? await getToken() : null;
+      if (!token) {
+        throw new Error("Please sign in to ask questions about your business.");
+      }
+
       const res = await fetch(`${apiBase}/owner/ask/enhanced`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           question: q.trim(),
           limit: 5,
@@ -226,7 +236,14 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
       });
       
       if (!res.ok) {
-        throw new Error(`Request failed: ${res.status}`);
+        if (res.status === 401) {
+          throw new Error("Your session has expired. Please sign in again.");
+        }
+        if (res.status === 403) {
+          throw new Error("You don't have permission to ask questions for this shop.");
+        }
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || `Request failed: ${res.status}`);
       }
       
       const data: AskResponse = await res.json();
@@ -236,7 +253,7 @@ export default function AskConvo({ apiBase = "http://localhost:8000", onSourceCl
     } finally {
       setLoading(false);
     }
-  }, [apiBase]);
+  }, [apiBase, getToken, isSignedIn]);
   
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {

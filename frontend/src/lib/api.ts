@@ -267,7 +267,7 @@ export async function apiFetch<T>(
   
   if (DEBUG_LOGGING) {
     console.log(`[API] ${fetchOptions.method || 'GET'} ${endpoint}`, { 
-      hasAuth: !!headers["X-User-Id"],
+      hasAuth: !!headers["Authorization"],
       hasBody: !!body 
     });
   }

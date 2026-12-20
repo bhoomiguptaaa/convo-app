@@ -19,8 +19,6 @@ import {
 } from "lucide-react";
 import {
   getShopBySlug,
-  getStoredUserId,
-  setStoredUserId,
   apiFetch,
   isApiError,
   type Shop,
@@ -48,7 +46,7 @@ export default function CabOwnerSetupPage() {
   const apiClient = useApiClient();
 
   // Auth & shop state
-  const [userId, setUserId] = useState<string | null>(null);
+  const userId = authLoaded && isSignedIn ? clerkUserId ?? null : null;
   const [shop, setShop] = useState<Shop | null>(null);
   const [shopLoading, setShopLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -70,28 +68,12 @@ export default function CabOwnerSetupPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  // Initialize Auth - Use Clerk if signed in, fallback to localStorage
+  // Pre-fill email from Clerk user when signed in
   useEffect(() => {
-    if (!authLoaded) return;
-    
-    if (isSignedIn && clerkUserId) {
-      setUserId(clerkUserId);
-      // Pre-fill email from Clerk user
-      if (clerkUser?.primaryEmailAddress?.emailAddress && !contactEmail) {
-        setContactEmail(clerkUser.primaryEmailAddress.emailAddress);
-      }
-      return;
+    if (authLoaded && isSignedIn && clerkUser?.primaryEmailAddress?.emailAddress && !contactEmail) {
+      setContactEmail(clerkUser.primaryEmailAddress.emailAddress);
     }
-    
-    // Not signed in via Clerk - check localStorage for dev mode
-    const storedId = getStoredUserId();
-    if (storedId) {
-      setUserId(storedId);
-    } else {
-      // No auth at all - redirect to sign-up
-      setAuthError("Please sign up to set up your cab service.");
-    }
-  }, [authLoaded, isSignedIn, clerkUserId, clerkUser, contactEmail]);
+  }, [authLoaded, isSignedIn, clerkUser, contactEmail]);
 
   // Load shop
   useEffect(() => {
@@ -177,16 +159,6 @@ export default function CabOwnerSetupPage() {
     }
   };
 
-  // Fix auth by copying correct owner ID
-  const fixAuth = (ownerId: string) => {
-    setStoredUserId(ownerId);
-    setUserId(ownerId);
-    setShowAuthDebug(false);
-    setAuthStatus(null);
-    // Reload the page to apply the fix
-    window.location.reload();
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userId || !businessName.trim()) return;
@@ -241,7 +213,7 @@ export default function CabOwnerSetupPage() {
     }
   };
 
-  if (shopLoading) {
+  if (shopLoading || !authLoaded) {
     return (
       <div className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
         <div className="text-center">
@@ -266,18 +238,33 @@ export default function CabOwnerSetupPage() {
     );
   }
 
-  if (authError) {
+  const effectiveAuthError =
+    authError ?? (authLoaded && !isSignedIn ? "Please sign in to set up your cab service." : null);
+
+  if (effectiveAuthError) {
     return (
       <div className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
         <div className="text-center">
           <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-4" />
-          <p className="text-red-400">{authError}</p>
-          <button
-            onClick={() => router.push("/owner-landing")}
-            className="mt-4 px-4 py-2 rounded-lg btn-neon text-sm"
-          >
-            Back to Shops
-          </button>
+          <p className="text-red-400">{effectiveAuthError}</p>
+          <div className="mt-4 flex items-center justify-center gap-3">
+            {!isSignedIn && (
+              <button
+                onClick={() =>
+                  router.push(`/sign-in?redirect_url=${encodeURIComponent(`/s/${slug}/owner/cab/setup`)}`)
+                }
+                className="px-4 py-2 rounded-lg btn-neon text-sm"
+              >
+                Sign In
+              </button>
+            )}
+            <button
+              onClick={() => router.push("/owner-landing")}
+              className="px-4 py-2 rounded-lg glass border border-white/10 text-gray-300 text-sm hover:bg-white/10"
+            >
+              Back to Shops
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -364,22 +351,6 @@ export default function CabOwnerSetupPage() {
                 {authStatus.user_role && <p><strong>Role:</strong> {authStatus.user_role}</p>}
                 {authStatus.error_hint && (
                   <p className="text-yellow-400 mt-2">{authStatus.error_hint}</p>
-                )}
-                {authStatus.shop_owner_ids.length > 0 && !authStatus.has_shop_access && (
-                  <div className="mt-3 pt-3 border-t border-yellow-500/20">
-                    <p className="font-medium mb-2">Quick Fix - Click to use correct owner ID:</p>
-                    <div className="space-y-2">
-                      {authStatus.shop_owner_ids.map((ownerId) => (
-                        <button
-                          key={ownerId}
-                          onClick={() => fixAuth(ownerId)}
-                          className="w-full text-left px-3 py-2 rounded-lg bg-[#00d4ff]/10 hover:bg-[#00d4ff]/20 border border-[#00d4ff]/30 text-[#00d4ff] transition-colors text-sm"
-                        >
-                          Use ID: <code>{ownerId}</code>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
                 )}
               </div>
               <button

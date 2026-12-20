@@ -6,7 +6,7 @@
 import { useState, useCallback } from "react";
 import type { OwnerPromo, PromoDraft } from "@/lib/owner-types";
 import { getApiBase } from "@/lib/owner-utils";
-import { getStoredUserId } from "@/lib/api";
+import { useGetAuthToken } from "@/lib/api.client";
 
 const API_BASE = getApiBase();
 
@@ -30,6 +30,7 @@ const DEFAULT_PROMO_DRAFT: PromoDraft = {
 };
 
 export function useOwnerPromos(shopSlug?: string) {
+  const getAuthToken = useGetAuthToken();
   const [promos, setPromos] = useState<OwnerPromo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,14 +62,14 @@ export function useOwnerPromos(shopSlug?: string) {
     setLoading(true);
     setError(null);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setError("Not authenticated");
         setLoading(false);
         return;
       }
       const res = await fetch(getEndpoint("/owner/promos"), {
-        headers: { "X-User-Id": userId },
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data: OwnerPromo[] = await res.json();
@@ -82,7 +83,7 @@ export function useOwnerPromos(shopSlug?: string) {
     } finally {
       setLoading(false);
     }
-  }, [getEndpoint, shopSlug]);
+  }, [getEndpoint, shopSlug, getAuthToken]);
 
   const resetWizard = useCallback(() => {
     setWizardStep(0);
@@ -214,13 +215,13 @@ export function useOwnerPromos(shopSlug?: string) {
 
     setSaving(true);
     try {
-      const userId = getStoredUserId();
-      if (!userId) throw new Error("Not authenticated");
+      const token = await getAuthToken();
+      if (!token) throw new Error("Not authenticated");
       const res = await fetch(getEndpoint("/owner/promos"), {
         method: "POST",
         headers: { 
           "Content-Type": "application/json",
-          "X-User-Id": userId,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
       });
@@ -238,18 +239,18 @@ export function useOwnerPromos(shopSlug?: string) {
     } finally {
       setSaving(false);
     }
-  }, [draft, getEndpoint, fetchPromos, closeWizard]);
+  }, [draft, getEndpoint, fetchPromos, closeWizard, getAuthToken]);
 
   const togglePromoActive = useCallback(async (promo: OwnerPromo) => {
     setActionLoading(true);
     try {
-      const userId = getStoredUserId();
-      if (!userId) throw new Error("Not authenticated");
+      const token = await getAuthToken();
+      if (!token) throw new Error("Not authenticated");
       const res = await fetch(getEndpoint(`/owner/promos/${promo.id}`), {
         method: "PATCH",
         headers: { 
           "Content-Type": "application/json",
-          "X-User-Id": userId,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ active: !promo.active }),
       });
@@ -264,16 +265,16 @@ export function useOwnerPromos(shopSlug?: string) {
     } finally {
       setActionLoading(false);
     }
-  }, [getEndpoint, fetchPromos]);
+  }, [getEndpoint, fetchPromos, getAuthToken]);
 
   const removePromo = useCallback(async (promoId: number) => {
     setActionLoading(true);
     try {
-      const userId = getStoredUserId();
-      if (!userId) throw new Error("Not authenticated");
+      const token = await getAuthToken();
+      if (!token) throw new Error("Not authenticated");
       const res = await fetch(getEndpoint(`/owner/promos/${promoId}`), {
         method: "DELETE",
-        headers: { "X-User-Id": userId },
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
         const error = await res.json();
@@ -287,7 +288,7 @@ export function useOwnerPromos(shopSlug?: string) {
     } finally {
       setActionLoading(false);
     }
-  }, [getEndpoint, fetchPromos]);
+  }, [getEndpoint, fetchPromos, getAuthToken]);
 
   return {
     // State

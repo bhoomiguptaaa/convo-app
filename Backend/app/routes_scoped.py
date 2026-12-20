@@ -1699,6 +1699,190 @@ async def scoped_owner_schedule(
 
 
 # ────────────────────────────────────────────────────────────────
+# Shop-Scoped Owner Ask (RAG Q&A with Citations)
+# ────────────────────────────────────────────────────────────────
+
+from .rag import AskRequest, AskSource, AskResponse
+
+
+class ScopedEnhancedAskRequest(AskRequest):
+    """Enhanced RAG request with quality control options."""
+    enable_query_rewrite: bool = True
+    enable_hybrid_search: bool = True
+    enable_reranking: bool = True
+    enable_deduplication: bool = True
+    enable_cache: bool = True
+
+
+class ScopedEnhancedAskResponse(AskResponse):
+    """Enhanced RAG response with latency and query metrics."""
+    rewritten_query: str | None = None
+    cache_hit: bool = False
+    latency_ms: dict[str, float] = Field(default_factory=dict)
+
+
+def _parse_ask_filters(
+    source_types: list[str] | None,
+    date_from: str | None,
+    date_to: str | None,
+):
+    """Validate optional RAG source_types and YYYY-MM-DD date filters."""
+    from .vector_search import SourceType
+
+    source_type_enums = None
+    if source_types:
+        try:
+            source_type_enums = [SourceType(st) for st in source_types]
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid source_type. Must be one of: {[e.value for e in SourceType]}",
+            )
+
+    parsed_from = None
+    parsed_to = None
+    try:
+        if date_from:
+            parsed_from = datetime.strptime(date_from, "%Y-%m-%d")
+        if date_to:
+            parsed_to = datetime.strptime(date_to, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid date format. Use YYYY-MM-DD",
+        )
+
+    return source_type_enums, parsed_from, parsed_to
+
+
+def _build_ask_sources(result) -> list[AskSource]:
+    """Convert RAG citations into serialized AskSource response items."""
+    return [
+        AskSource(
+            chunk_id=s.chunk_id,
+            source_type=s.source_type,
+            source_id=s.source_id,
+            booking_id=s.booking_id,
+            call_id=s.call_id,
+            excerpt=s.excerpt,
+            similarity=s.similarity,
+            created_at=s.created_at,
+        )
+        for s in result.sources
+    ]
+
+
+@router.post("/owner/ask", response_model=AskResponse)
+async def scoped_ask_with_rag(
+    payload: AskRequest,
+    ctx: ShopContext = Depends(get_shop_context_from_slug),
+    session: AsyncSession = Depends(get_session),
+    user_id: str = Depends(get_current_user_id),
+):
+    """Tenant-scoped RAG Q&A with citations (OWNER/MANAGER only)."""
+    from .rag import ask_with_citations
+
+    await require_owner_or_manager(ctx, user_id, session)
+    logger.info(f"Scoped owner ask request for shop_id={ctx.shop_id} ({ctx.shop_slug}) by user={user_id}")
+
+    source_type_enums, parsed_from, parsed_to = _parse_ask_filters(
+        payload.source_types, payload.date_from, payload.date_to
+    )
+
+    try:
+        result = await ask_with_citations(
+            session=session,
+            shop_id=ctx.shop_id,
+            question=payload.question,
+            limit=payload.limit,
+            min_similarity=payload.min_similarity,
+            source_types=source_type_enums,
+            date_from=parsed_from.date() if parsed_from else None,
+            date_to=parsed_to.date() if parsed_to else None,
+            stylist_id=payload.stylist_id,
+            customer_id=payload.customer_id,
+        )
+
+        return AskResponse(
+            answer=result.answer,
+            sources=_build_ask_sources(result),
+            has_sufficient_evidence=result.has_sufficient_evidence,
+            query=result.query,
+            chunks_retrieved=result.chunks_retrieved,
+            chunks_above_threshold=result.chunks_above_threshold,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"Scoped RAG error for shop_id={ctx.shop_id}: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to generate answer")
+
+
+@router.post("/owner/ask/enhanced", response_model=ScopedEnhancedAskResponse)
+async def scoped_enhanced_ask_with_rag(
+    payload: ScopedEnhancedAskRequest,
+    ctx: ShopContext = Depends(get_shop_context_from_slug),
+    session: AsyncSession = Depends(get_session),
+    user_id: str = Depends(get_current_user_id),
+):
+    """Tenant-scoped enhanced RAG Q&A with query rewriting, hybrid search, and reranking (OWNER/MANAGER only)."""
+    from .rag_enhanced import enhanced_ask_with_citations, RAGConfig
+
+    await require_owner_or_manager(ctx, user_id, session)
+    logger.info(f"Scoped enhanced owner ask request for shop_id={ctx.shop_id} ({ctx.shop_slug}) by user={user_id}")
+
+    config = RAGConfig(
+        enable_query_rewrite=payload.enable_query_rewrite,
+        enable_hybrid_search=payload.enable_hybrid_search,
+        enable_reranking=payload.enable_reranking,
+        enable_deduplication=payload.enable_deduplication,
+        enable_cache=payload.enable_cache,
+    )
+    source_type_enums, parsed_from, parsed_to = _parse_ask_filters(
+        payload.source_types, payload.date_from, payload.date_to
+    )
+
+    try:
+        result, metrics = await enhanced_ask_with_citations(
+            session=session,
+            shop_id=ctx.shop_id,
+            question=payload.question,
+            limit=payload.limit,
+            min_similarity=payload.min_similarity,
+            source_types=source_type_enums,
+            date_from=parsed_from,
+            date_to=parsed_to,
+            stylist_id=payload.stylist_id,
+            customer_id=payload.customer_id,
+            config=config,
+        )
+
+        return ScopedEnhancedAskResponse(
+            answer=result.answer,
+            sources=_build_ask_sources(result),
+            has_sufficient_evidence=result.has_sufficient_evidence,
+            query=result.query,
+            chunks_retrieved=result.chunks_retrieved,
+            chunks_above_threshold=result.chunks_above_threshold,
+            rewritten_query=metrics.rewritten_query,
+            cache_hit=metrics.cache_hit,
+            latency_ms={
+                "query_rewrite": round(metrics.query_rewrite_ms, 1),
+                "embedding": round(metrics.embedding_ms, 1),
+                "retrieval": round(metrics.retrieval_ms, 1),
+                "reranking": round(metrics.reranking_ms, 1),
+                "llm": round(metrics.llm_ms, 1),
+                "total": round(metrics.total_ms, 1),
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"Scoped enhanced RAG error for shop_id={ctx.shop_id}: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to generate answer")
+
+
+# ────────────────────────────────────────────────────────────────
 # Phase 6: Shop-Scoped Employee Routes
 # ────────────────────────────────────────────────────────────────
 

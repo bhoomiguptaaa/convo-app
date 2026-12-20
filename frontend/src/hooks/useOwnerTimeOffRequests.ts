@@ -5,7 +5,7 @@
 
 import { useState, useCallback } from "react";
 import { getApiBase } from "@/lib/owner-utils";
-import { getStoredUserId } from "@/lib/api";
+import { useGetAuthToken } from "@/lib/api.client";
 
 const API_BASE = getApiBase();
 
@@ -22,6 +22,7 @@ export type TimeOffRequestItem = {
 };
 
 export function useOwnerTimeOffRequests(shopSlug?: string) {
+  const getAuthToken = useGetAuthToken();
   const [requests, setRequests] = useState<TimeOffRequestItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,8 +40,8 @@ export function useOwnerTimeOffRequests(shopSlug?: string) {
     setLoading(true);
     setError(null);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setError("Authentication required. Please log in.");
         setRequests([]);
         setLoading(false);
@@ -48,7 +49,7 @@ export function useOwnerTimeOffRequests(shopSlug?: string) {
       }
 
       const res = await fetch(getEndpoint("/time-off-requests?status_filter=PENDING"), {
-        headers: { "X-User-Id": userId },
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data: TimeOffRequestItem[] = await res.json();
@@ -68,7 +69,7 @@ export function useOwnerTimeOffRequests(shopSlug?: string) {
     } finally {
       setLoading(false);
     }
-  }, [getEndpoint]);
+  }, [getEndpoint, shopSlug, getAuthToken]);
 
   const reviewRequest = useCallback(async (
     requestId: number, 
@@ -79,8 +80,8 @@ export function useOwnerTimeOffRequests(shopSlug?: string) {
     setReviewLoading(requestId);
     setError(null);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setError("Authentication required. Please log in.");
         setReviewLoading(null);
         return false;
@@ -90,7 +91,7 @@ export function useOwnerTimeOffRequests(shopSlug?: string) {
         method: "POST",
         headers: { 
           "Content-Type": "application/json",
-          "X-User-Id": userId,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ action, reviewer }),
       });
@@ -110,7 +111,7 @@ export function useOwnerTimeOffRequests(shopSlug?: string) {
     } finally {
       setReviewLoading(null);
     }
-  }, [getEndpoint, fetchPendingRequests]);
+  }, [getEndpoint, fetchPendingRequests, getAuthToken]);
 
   const approveRequest = useCallback((requestId: number, onSuccess?: () => void) => {
     return reviewRequest(requestId, "approve", "Owner", onSuccess);

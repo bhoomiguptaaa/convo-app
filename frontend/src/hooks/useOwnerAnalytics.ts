@@ -6,13 +6,14 @@
 import { useState, useCallback } from "react";
 import type { AnalyticsSummary, AIInsights } from "@/lib/owner-types";
 import { getApiBase } from "@/lib/owner-utils";
-import { getStoredUserId } from "@/lib/api";
+import { useGetAuthToken } from "@/lib/api.client";
 
 const API_BASE = getApiBase();
 
 export type AnalyticsRange = "7d" | "30d";
 
 export function useOwnerAnalytics(shopSlug?: string) {
+  const getAuthToken = useGetAuthToken();
   const [range, setRange] = useState<AnalyticsRange>("7d");
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -36,14 +37,14 @@ export function useOwnerAnalytics(shopSlug?: string) {
     setLoading(true);
     setError(null);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setError("Not authenticated");
         setLoading(false);
         return;
       }
       const res = await fetch(getEndpoint(`/owner/analytics/summary?range=${rangeValue}`), {
-        headers: { "X-User-Id": userId },
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data: AnalyticsSummary = await res.json();
@@ -57,7 +58,7 @@ export function useOwnerAnalytics(shopSlug?: string) {
     } finally {
       setLoading(false);
     }
-  }, [range, getEndpoint, shopSlug]);
+  }, [range, getEndpoint, shopSlug, getAuthToken]);
 
   const changeRange = useCallback((newRange: AnalyticsRange) => {
     setRange(newRange);
@@ -70,8 +71,8 @@ export function useOwnerAnalytics(shopSlug?: string) {
     setAiLoading(true);
     setAiError(null);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setAiError("Not authenticated");
         setAiLoading(false);
         return;
@@ -80,7 +81,7 @@ export function useOwnerAnalytics(shopSlug?: string) {
         method: "POST",
         headers: { 
           "Content-Type": "application/json",
-          "X-User-Id": userId,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           analytics: summary,
@@ -104,7 +105,7 @@ export function useOwnerAnalytics(shopSlug?: string) {
     } finally {
       setAiLoading(false);
     }
-  }, [summary, getEndpoint]);
+  }, [summary, getEndpoint, getAuthToken]);
 
   return {
     // State

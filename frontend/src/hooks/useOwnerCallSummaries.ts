@@ -5,7 +5,7 @@
 
 import { useState, useCallback } from "react";
 import { getApiBase } from "@/lib/owner-utils";
-import { getStoredUserId } from "@/lib/api";
+import { useGetAuthToken } from "@/lib/api.client";
 
 const API_BASE = getApiBase();
 
@@ -24,6 +24,7 @@ export type CallSummary = {
 };
 
 export function useOwnerCallSummaries(shopSlug?: string) {
+  const getAuthToken = useGetAuthToken();
   const [summaries, setSummaries] = useState<CallSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,8 +43,8 @@ export function useOwnerCallSummaries(shopSlug?: string) {
     setLoading(true);
     setError(null);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setError("Authentication required. Please log in.");
         setSummaries([]);
         setLoading(false);
@@ -51,7 +52,7 @@ export function useOwnerCallSummaries(shopSlug?: string) {
       }
 
       const res = await fetch(getEndpoint(`/owner/call-summaries?limit=${limit}`), {
-        headers: { "X-User-Id": userId },
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data: CallSummary[] = await res.json();
@@ -71,7 +72,7 @@ export function useOwnerCallSummaries(shopSlug?: string) {
     } finally {
       setLoading(false);
     }
-  }, [getEndpoint, shopSlug]);
+  }, [getEndpoint, shopSlug, getAuthToken]);
 
   const toggleExpanded = useCallback(() => {
     setExpanded((prev) => {

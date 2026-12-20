@@ -5,7 +5,7 @@
 
 import { useState, useCallback } from "react";
 import { getApiBase } from "@/lib/owner-utils";
-import { getStoredUserId } from "@/lib/api";
+import { useGetAuthToken } from "@/lib/api.client";
 
 const API_BASE = getApiBase();
 
@@ -21,6 +21,7 @@ export type ServiceBooking = {
 };
 
 export function useOwnerServiceBookings(shopSlug?: string) {
+  const getAuthToken = useGetAuthToken();
   const [bookingCounts, setBookingCounts] = useState<Record<number, number>>({});
   const [selectedBookings, setSelectedBookings] = useState<ServiceBooking[]>([]);
   const [selectedServiceName, setSelectedServiceName] = useState("");
@@ -40,14 +41,14 @@ export function useOwnerServiceBookings(shopSlug?: string) {
     
     setCountsLoading(true);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setCountsLoading(false);
         return {};
       }
 
       const res = await fetch(getEndpoint("/services/booking-counts"), {
-        headers: { "X-User-Id": userId },
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data: { service_id: number; upcoming_bookings: number }[] = await res.json();
@@ -64,22 +65,22 @@ export function useOwnerServiceBookings(shopSlug?: string) {
       setCountsLoading(false);
     }
     return {};
-  }, [getEndpoint, shopSlug]);
+  }, [getEndpoint, shopSlug, getAuthToken]);
 
   const fetchServiceBookings = useCallback(async (serviceId: number, serviceName: string) => {
     setLoading(true);
     setSelectedServiceName(serviceName);
     setModalOpen(true);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setSelectedBookings([]);
         setLoading(false);
         return [];
       }
 
       const res = await fetch(getEndpoint(`/services/${serviceId}/bookings`), {
-        headers: { "X-User-Id": userId },
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data: ServiceBooking[] = await res.json();
@@ -96,7 +97,7 @@ export function useOwnerServiceBookings(shopSlug?: string) {
     } finally {
       setLoading(false);
     }
-  }, [getEndpoint]);
+  }, [getEndpoint, getAuthToken]);
 
   const closeModal = useCallback(() => {
     setModalOpen(false);

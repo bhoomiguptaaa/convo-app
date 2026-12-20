@@ -33,7 +33,6 @@ import {
 import {
   getShopBySlug,
   getShopInfo,
-  getStoredUserId,
   apiFetch,
   isApiError,
   type Shop,
@@ -214,8 +213,8 @@ export default function CabManagementPage() {
   const { user: clerkUser } = useUser();
   const apiClient = useApiClient();
 
-  // Auth & Shop State - use Clerk user ID or fall back to localStorage in dev
-  const [userId, setUserId] = useState<string | null>(null);
+  // Auth & Shop State - Clerk user ID only
+  const userId = authLoaded && isSignedIn ? clerkUserId ?? null : null;
   const [shop, setShop] = useState<Shop | null>(null);
   const [shopLoading, setShopLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -262,23 +261,8 @@ export default function CabManagementPage() {
   const [selectedDriverId, setSelectedDriverId] = useState<string>("");
 
   // ──────────────────────────────────────────────────────────
-  // Initialize Auth - Use Clerk if signed in, fallback to localStorage
+  // Load Shop Info
   // ──────────────────────────────────────────────────────────
-
-  useEffect(() => {
-    if (authLoaded && isSignedIn && clerkUserId) {
-      setUserId(clerkUserId);
-      return;
-    }
-    
-    // Fallback to localStorage for dev mode
-    if (authLoaded && !isSignedIn) {
-      const storedId = getStoredUserId();
-      if (storedId) {
-        setUserId(storedId);
-      }
-    }
-  }, [authLoaded, isSignedIn, clerkUserId]);
 
   useEffect(() => {
     async function loadShop() {

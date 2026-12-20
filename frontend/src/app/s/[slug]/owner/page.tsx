@@ -43,9 +43,6 @@ import {
   getShopInfo,
   getServices,
   getStylists,
-  getStoredUserId,
-  setStoredUserId,
-  clearStoredUserId,
   getErrorMessage,
   isApiError,
   type Shop,
@@ -124,12 +121,11 @@ export default function ShopOwnerDashboard() {
   const API_BASE = getApiBase();
 
   // Clerk Auth - primary auth source
-  const { isLoaded: authLoaded, isSignedIn, userId: clerkUserId, getToken } = useAuth();
+  const { isLoaded: authLoaded, isSignedIn, userId: clerkUserId, getToken, signOut } = useAuth();
   const { user: clerkUser } = useUser();
 
   // Auth & Shop State
-  // userId now comes from Clerk (or falls back to localStorage for dev)
-  const [userId, setUserId] = useState<string | null>(null);
+  const userId = authLoaded && isSignedIn ? clerkUserId ?? null : null;
   const [shop, setShop] = useState<Shop | null>(null);
   const [shopLoading, setShopLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -193,24 +189,20 @@ export default function ShopOwnerDashboard() {
   );
 
   // ──────────────────────────────────────────────────────────
-  // Initialize Auth - Prefer Clerk, fallback to localStorage (dev)
+  // Auth Header Helper
   // ──────────────────────────────────────────────────────────
 
-  useEffect(() => {
-    // If Clerk is loaded and user is signed in, use Clerk user ID
-    if (authLoaded && isSignedIn && clerkUserId) {
-      setUserId(clerkUserId);
-      return;
+  const getAuthHeaders = useCallback(async (missingAuthMessage: string): Promise<Record<string, string> | null> => {
+    const token = isSignedIn ? await getToken() : null;
+    if (!token) {
+      setAuthError(missingAuthMessage);
+      return null;
     }
-    
-    // Fallback to localStorage for dev mode (when not signed in via Clerk)
-    if (authLoaded && !isSignedIn) {
-      const storedId = getStoredUserId();
-      if (storedId) {
-        setUserId(storedId);
-      }
-    }
-  }, [authLoaded, isSignedIn, clerkUserId]);
+    return {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    };
+  }, [getToken, isSignedIn]);
 
   useEffect(() => {
     async function loadShop() {
@@ -279,7 +271,12 @@ export default function ShopOwnerDashboard() {
   useEffect(() => {
     if (shop) {
       fetchData();
-      // Also fetch promos, analytics when shop loads
+    }
+  }, [shop, fetchData]);
+
+  // Fetch authenticated owner resources once both shop and Clerk session are ready
+  useEffect(() => {
+    if (shop && authLoaded && isSignedIn) {
       promos.fetchPromos();
       analytics.fetchSummary();
       // Schedule will be fetched when user clicks on Schedule tab
@@ -287,14 +284,14 @@ export default function ShopOwnerDashboard() {
       timeOffRequests.fetchPendingRequests();
       serviceBookings.fetchBookingCounts();
     }
-  }, [shop]);
+  }, [shop, authLoaded, isSignedIn]);
 
-  // Fetch PIN statuses when stylists are loaded
+  // Fetch PIN statuses when stylists and Clerk session are ready
   useEffect(() => {
-    if (stylists.length > 0) {
+    if (stylists.length > 0 && authLoaded && isSignedIn) {
       pinManagement.fetchAllPinStatuses(stylists.map((s) => s.id));
     }
-  }, [stylists]);
+  }, [stylists, authLoaded, isSignedIn]);
 
   // ──────────────────────────────────────────────────────────
   // CRUD State for Services
@@ -340,8 +337,8 @@ export default function ShopOwnerDashboard() {
       return;
     }
 
-    if (!userId) {
-      setAuthError("Please enter your Owner ID to send messages.");
+    const headers = await getAuthHeaders("Please sign in to send messages.");
+    if (!headers) {
       return;
     }
 
@@ -363,16 +360,13 @@ export default function ShopOwnerDashboard() {
 
       const res = await fetch(`${API_BASE}/s/${slug}/owner/chat`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": userId,
-        },
+        headers,
         body: JSON.stringify({ messages: conversationHistory }),
       });
 
       if (!res.ok) {
         if (res.status === 401) {
-          setAuthError("Your session has expired. Please re-enter your Owner ID.");
+          setAuthError("Your session has expired. Please sign in again.");
           return;
         }
         if (res.status === 403) {
@@ -431,14 +425,13 @@ export default function ShopOwnerDashboard() {
 
   async function handleAddService() {
     if (!serviceFormData.name.trim()) return;
+    const headers = await getAuthHeaders("Please sign in to manage services.");
+    if (!headers) return;
     setServiceLoading(true);
     try {
       const res = await fetch(`${API_BASE}/s/${slug}/owner/chat`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": userId || "",
-        },
+        headers,
         body: JSON.stringify({
           messages: [{
             role: "user",
@@ -465,16 +458,15 @@ export default function ShopOwnerDashboard() {
   async function handleUpdateService(serviceId: number) {
     const service = services.find((s) => s.id === serviceId);
     if (!service || !serviceFormData.name.trim()) return;
+    const headers = await getAuthHeaders("Please sign in to manage services.");
+    if (!headers) return;
     setServiceLoading(true);
     try {
       // Update price if changed
       if (serviceFormData.price_cents !== service.price_cents) {
         await fetch(`${API_BASE}/s/${slug}/owner/chat`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-User-Id": userId || "",
-          },
+          headers,
           body: JSON.stringify({
             messages: [{
               role: "user",
@@ -487,10 +479,7 @@ export default function ShopOwnerDashboard() {
       if (serviceFormData.duration_minutes !== service.duration_minutes) {
         await fetch(`${API_BASE}/s/${slug}/owner/chat`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-User-Id": userId || "",
-          },
+          headers,
           body: JSON.stringify({
             messages: [{
               role: "user",
@@ -511,14 +500,13 @@ export default function ShopOwnerDashboard() {
   async function handleDeleteService(serviceId: number) {
     const service = services.find((s) => s.id === serviceId);
     if (!service) return;
+    const headers = await getAuthHeaders("Please sign in to manage services.");
+    if (!headers) return;
     setDeletingServiceId(serviceId);
     try {
       await fetch(`${API_BASE}/s/${slug}/owner/chat`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": userId || "",
-        },
+        headers,
         body: JSON.stringify({
           messages: [{
             role: "user",
@@ -540,14 +528,13 @@ export default function ShopOwnerDashboard() {
 
   async function handleAddStylist() {
     if (!stylistFormData.name.trim()) return;
+    const headers = await getAuthHeaders("Please sign in to manage staff.");
+    if (!headers) return;
     setStylistLoading(true);
     try {
       const res = await fetch(`${API_BASE}/s/${slug}/owner/chat`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": userId || "",
-        },
+        headers,
         body: JSON.stringify({
           messages: [{
             role: "user",
@@ -574,14 +561,13 @@ export default function ShopOwnerDashboard() {
   async function handleUpdateStylistHours(stylistId: number) {
     const stylist = stylists.find((s) => s.id === stylistId);
     if (!stylist) return;
+    const headers = await getAuthHeaders("Please sign in to manage staff.");
+    if (!headers) return;
     setStylistLoading(true);
     try {
       await fetch(`${API_BASE}/s/${slug}/owner/chat`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": userId || "",
-        },
+        headers,
         body: JSON.stringify({
           messages: [{
             role: "user",
@@ -601,14 +587,13 @@ export default function ShopOwnerDashboard() {
   async function handleDeleteStylist(stylistId: number) {
     const stylist = stylists.find((s) => s.id === stylistId);
     if (!stylist) return;
+    const headers = await getAuthHeaders("Please sign in to manage staff.");
+    if (!headers) return;
     setDeletingStylistId(stylistId);
     try {
       await fetch(`${API_BASE}/s/${slug}/owner/chat`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": userId || "",
-        },
+        headers,
         body: JSON.stringify({
           messages: [{
             role: "user",
@@ -628,29 +613,17 @@ export default function ShopOwnerDashboard() {
   // Helpers
   // ──────────────────────────────────────────────────────────
 
-  function handleLogout() {
-    clearStoredUserId();
-    setUserId(null);
+  async function handleLogout() {
+    await signOut();
     router.push("/onboarding");
-  }
-
-  function handleSetUserId(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const input = form.elements.namedItem("userId") as HTMLInputElement;
-    if (input.value.trim()) {
-      setStoredUserId(input.value.trim());
-      setUserId(input.value.trim());
-      setAuthError(null);
-    }
   }
 
   // ──────────────────────────────────────────────────────────
   // Loading State
   // ──────────────────────────────────────────────────────────
 
-  // Show loading during shop load OR when redirecting to cab dashboard
-  if (shopLoading || isRedirecting) {
+  // Show loading during shop load, Clerk auth initialization, OR when redirecting to cab dashboard
+  if (shopLoading || !authLoaded || isRedirecting) {
     return (
       <div className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
         <motion.div

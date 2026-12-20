@@ -7,12 +7,13 @@ import { useState, useCallback, useMemo } from "react";
 import type { OwnerSchedule, OwnerStylist, ScheduleBooking } from "@/lib/owner-types";
 import { SLOT_MINUTES } from "@/lib/owner-types";
 import { getApiBase, getTimezoneOffset, parseTimeToMinutes, minutesToTimeValue } from "@/lib/owner-utils";
-import { getStoredUserId } from "@/lib/api";
+import { useGetAuthToken } from "@/lib/api.client";
 
 const API_BASE = getApiBase();
 const TZ_OFFSET = getTimezoneOffset();
 
 export function useOwnerSchedule(shopSlug?: string) {
+  const getAuthToken = useGetAuthToken();
   const [schedule, setSchedule] = useState<OwnerSchedule | null>(null);
   const [date, setDate] = useState(() => {
     const today = new Date();
@@ -38,8 +39,8 @@ export function useOwnerSchedule(shopSlug?: string) {
     setLoading(true);
     setError(null);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setError("Not authenticated");
         setLoading(false);
         return;
@@ -48,7 +49,7 @@ export function useOwnerSchedule(shopSlug?: string) {
         getEndpoint(`/owner/schedule?date=${targetDate}&tz_offset_minutes=${TZ_OFFSET}`),
         {
           headers: {
-            "X-User-Id": userId,
+            Authorization: `Bearer ${token}`,
           },
         }
       );
@@ -65,7 +66,7 @@ export function useOwnerSchedule(shopSlug?: string) {
     } finally {
       setLoading(false);
     }
-  }, [date, getEndpoint, shopSlug]);
+  }, [date, getEndpoint, shopSlug, getAuthToken]);
 
   const changeDate = useCallback((newDate: string) => {
     setDate(newDate);
@@ -93,13 +94,13 @@ export function useOwnerSchedule(shopSlug?: string) {
     startMinutes: number
   ) => {
     try {
-      const userId = getStoredUserId();
-      if (!userId) throw new Error("Not authenticated");
+      const token = await getAuthToken();
+      if (!token) throw new Error("Not authenticated");
       const res = await fetch(getEndpoint("/owner/bookings/reschedule"), {
         method: "POST",
         headers: { 
           "Content-Type": "application/json",
-          "X-User-Id": userId,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           booking_id: bookingId,
@@ -118,17 +119,17 @@ export function useOwnerSchedule(shopSlug?: string) {
       console.error("Failed to reschedule booking:", err);
       throw err;
     }
-  }, [date, getEndpoint, fetchSchedule]);
+  }, [date, getEndpoint, fetchSchedule, getAuthToken]);
 
   const cancelBooking = useCallback(async (bookingId: string) => {
     try {
-      const userId = getStoredUserId();
-      if (!userId) throw new Error("Not authenticated");
+      const token = await getAuthToken();
+      if (!token) throw new Error("Not authenticated");
       await fetch(getEndpoint("/owner/bookings/cancel"), {
         method: "POST",
         headers: { 
           "Content-Type": "application/json",
-          "X-User-Id": userId,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ booking_id: bookingId }),
       });
@@ -137,7 +138,7 @@ export function useOwnerSchedule(shopSlug?: string) {
       console.error("Failed to cancel booking:", err);
       throw err;
     }
-  }, [date, getEndpoint, fetchSchedule]);
+  }, [date, getEndpoint, fetchSchedule, getAuthToken]);
 
   // Derived state
   const stylists = useMemo(

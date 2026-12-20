@@ -431,3 +431,177 @@ async def test_notify_owner_new_booking_uses_owner_email_and_skips_when_missing(
 
     assert skipped is False
     assert sent_payloads == []
+
+
+# ────────────────────────────────────────────────────────────────
+# 7. Scoped Owner Ask (RAG): Route registration & auth enforcement
+# ────────────────────────────────────────────────────────────────
+
+
+def test_scoped_owner_ask_routes_registered_uniquely():
+    from collections import Counter
+    from fastapi.routing import APIRoute
+    from app.main import app
+
+    route_counts = Counter()
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            for method in route.methods or ():
+                if method not in {"HEAD", "OPTIONS"}:
+                    route_counts[(method, route.path)] += 1
+
+    assert route_counts[("POST", "/s/{slug}/owner/ask")] == 1
+    assert route_counts[("POST", "/s/{slug}/owner/ask/enhanced")] == 1
+    duplicates = {pair: count for pair, count in route_counts.items() if count > 1}
+    assert duplicates == {}
+
+
+def test_scoped_owner_ask_requires_clerk_jwt_auth():
+    from fastapi.testclient import TestClient
+    from app.core.db import get_session
+    from app.main import app
+    from app.routes_scoped import get_shop_context_from_slug
+    from app.tenancy import ShopContext
+
+    fake_ctx = ShopContext(
+        shop_id=42, shop_slug="demo-salon", shop_name="Demo Salon", timezone="America/Phoenix"
+    )
+
+    async def override_session():
+        yield AsyncMock()
+
+    async def override_ctx():
+        return fake_ctx
+
+    app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_shop_context_from_slug] = override_ctx
+    try:
+        client = TestClient(app)
+        payload = {"question": "What did customers ask about this week?"}
+
+        for endpoint in ("/s/demo-salon/owner/ask", "/s/demo-salon/owner/ask/enhanced"):
+            res_missing = client.post(endpoint, json=payload)
+            assert res_missing.status_code == 401
+
+            # Legacy X-User-Id header must never bypass Bearer JWT authentication
+            res_legacy = client.post(endpoint, json=payload, headers={"X-User-Id": "user_spoof"})
+            assert res_legacy.status_code == 401
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_scoped_owner_ask_enforces_owner_role_and_scopes_shop_id():
+    from app.rag import AskRequest, Citation, RAGResponse
+    from app.rag_enhanced import RAGMetrics
+    from app.routes_scoped import (
+        ScopedEnhancedAskRequest,
+        scoped_ask_with_rag,
+        scoped_enhanced_ask_with_rag,
+    )
+    from app.tenancy import ShopContext
+
+    ctx = ShopContext(
+        shop_id=42, shop_slug="studio-42", shop_name="Studio 42", timezone="America/Phoenix"
+    )
+    session = AsyncMock()
+
+    sample_citation = Citation(
+        chunk_id="chunk-1",
+        source_type="call_summary",
+        source_id="src-1",
+        booking_id=None,
+        call_id="call-1",
+        excerpt="Asked about Friday openings.",
+        similarity=0.88,
+        created_at="2026-06-01T12:00:00Z",
+    )
+    sample_rag_response = RAGResponse(
+        answer="Customers asked about Friday availability. [Source 1]",
+        sources=[sample_citation],
+        has_sufficient_evidence=True,
+        query="Friday openings",
+        chunks_retrieved=4,
+        chunks_above_threshold=1,
+    )
+    sample_metrics = RAGMetrics(
+        request_id="req-1",
+        timestamp=datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc),
+        shop_id=42,
+        original_query="Friday openings",
+        rewritten_query="Friday appointment availability",
+        chunks_retrieved=4,
+        chunks_above_threshold=1,
+        has_sufficient_evidence=True,
+        query_rewrite_ms=10.24,
+        embedding_ms=12.11,
+        retrieval_ms=18.55,
+        reranking_ms=4.33,
+        llm_ms=105.67,
+        total_ms=150.90,
+        cache_hit=False,
+    )
+
+    # 403 from require_owner_or_manager must block before RAG retrieval executes
+    with (
+        patch(
+            "app.routes_scoped.require_owner_or_manager",
+            new_callable=AsyncMock,
+            side_effect=HTTPException(status_code=403, detail="Forbidden"),
+        ),
+        patch("app.rag.ask_with_citations", new_callable=AsyncMock) as mock_ask,
+        patch("app.rag_enhanced.enhanced_ask_with_citations", new_callable=AsyncMock) as mock_enhanced,
+    ):
+        with pytest.raises(HTTPException) as exc_basic:
+            await scoped_ask_with_rag(
+                payload=AskRequest(question="Friday openings"),
+                ctx=ctx,
+                session=session,
+                user_id="user_intruder",
+            )
+        assert exc_basic.value.status_code == 403
+
+        with pytest.raises(HTTPException) as exc_enhanced:
+            await scoped_enhanced_ask_with_rag(
+                payload=ScopedEnhancedAskRequest(question="Friday openings"),
+                ctx=ctx,
+                session=session,
+                user_id="user_intruder",
+            )
+        assert exc_enhanced.value.status_code == 403
+
+        mock_ask.assert_not_awaited()
+        mock_enhanced.assert_not_awaited()
+
+    # Authorized owner/manager call passes ctx.shop_id cleanly into RAG functions
+    with (
+        patch("app.routes_scoped.require_owner_or_manager", new_callable=AsyncMock) as mock_rbac,
+        patch("app.rag.ask_with_citations", new_callable=AsyncMock, return_value=sample_rag_response) as mock_ask,
+        patch(
+            "app.rag_enhanced.enhanced_ask_with_citations",
+            new_callable=AsyncMock,
+            return_value=(sample_rag_response, sample_metrics),
+        ) as mock_enhanced,
+    ):
+        res_basic = await scoped_ask_with_rag(
+            payload=AskRequest(question="Friday openings"),
+            ctx=ctx,
+            session=session,
+            user_id="user_owner",
+        )
+        assert mock_rbac.await_count == 1
+        assert mock_ask.await_args.kwargs["shop_id"] == 42
+        assert res_basic.has_sufficient_evidence is True
+        assert res_basic.sources[0].chunk_id == "chunk-1"
+
+        res_enhanced = await scoped_enhanced_ask_with_rag(
+            payload=ScopedEnhancedAskRequest(question="Friday openings"),
+            ctx=ctx,
+            session=session,
+            user_id="user_owner",
+        )
+        assert mock_rbac.await_count == 2
+        assert mock_enhanced.await_args.kwargs["shop_id"] == 42
+        assert res_enhanced.rewritten_query == "Friday appointment availability"
+        assert res_enhanced.latency_ms["total"] == 150.9
+

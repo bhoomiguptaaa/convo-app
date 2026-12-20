@@ -5,7 +5,7 @@
 
 import { useState, useCallback } from "react";
 import { getApiBase } from "@/lib/owner-utils";
-import { getStoredUserId } from "@/lib/api";
+import { useGetAuthToken } from "@/lib/api.client";
 
 const API_BASE = getApiBase();
 
@@ -23,6 +23,7 @@ export type CustomerProfile = {
 };
 
 export function useOwnerCustomerLookup(shopSlug?: string) {
+  const getAuthToken = useGetAuthToken();
   const [identity, setIdentity] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,8 +50,8 @@ export function useOwnerCustomerLookup(shopSlug?: string) {
     setProfile(null);
 
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setError("Authentication required. Please log in.");
         return null;
       }
@@ -60,7 +61,7 @@ export function useOwnerCustomerLookup(shopSlug?: string) {
       const queryParam = isEmail ? `email=${encodeURIComponent(search)}` : `phone=${encodeURIComponent(search)}`;
       
       const res = await fetch(getEndpoint(`/owner/customer-profile?${queryParam}`), {
-        headers: { "X-User-Id": userId },
+        headers: { Authorization: `Bearer ${token}` },
       });
       
       if (res.ok) {
@@ -82,7 +83,7 @@ export function useOwnerCustomerLookup(shopSlug?: string) {
     } finally {
       setLoading(false);
     }
-  }, [identity, getEndpoint, shopSlug]);
+  }, [identity, getEndpoint, shopSlug, getAuthToken]);
 
   const clearProfile = useCallback(() => {
     setProfile(null);

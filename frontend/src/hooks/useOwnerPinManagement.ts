@@ -5,7 +5,7 @@
 
 import { useState, useCallback } from "react";
 import { getApiBase } from "@/lib/owner-utils";
-import { getStoredUserId } from "@/lib/api";
+import { useGetAuthToken } from "@/lib/api.client";
 
 const API_BASE = getApiBase();
 
@@ -15,6 +15,7 @@ export type PinStatus = {
 };
 
 export function useOwnerPinManagement(shopSlug?: string) {
+  const getAuthToken = useGetAuthToken();
   const [pinStatuses, setPinStatuses] = useState<Record<number, PinStatus>>({});
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedStylistId, setSelectedStylistId] = useState<number | null>(null);
@@ -34,13 +35,13 @@ export function useOwnerPinManagement(shopSlug?: string) {
     if (!shopSlug) return;
     
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         return;
       }
 
       const res = await fetch(getEndpoint(`/stylists/${stylistId}/pin-status`), {
-        headers: { "X-User-Id": userId },
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data = await res.json();
@@ -52,7 +53,7 @@ export function useOwnerPinManagement(shopSlug?: string) {
     } catch (err) {
       console.error("Failed to fetch PIN status:", err);
     }
-  }, [getEndpoint, shopSlug]);
+  }, [getEndpoint, shopSlug, getAuthToken]);
 
   const fetchAllPinStatuses = useCallback(async (stylistIds: number[]) => {
     for (const stylistId of stylistIds) {
@@ -64,8 +65,8 @@ export function useOwnerPinManagement(shopSlug?: string) {
     setLoading(true);
     setError(null);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setError("Authentication required. Please log in.");
         setLoading(false);
         return false;
@@ -75,7 +76,7 @@ export function useOwnerPinManagement(shopSlug?: string) {
         method: "POST",
         headers: { 
           "Content-Type": "application/json",
-          "X-User-Id": userId,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ pin }),
       });
@@ -96,14 +97,14 @@ export function useOwnerPinManagement(shopSlug?: string) {
     } finally {
       setLoading(false);
     }
-  }, [getEndpoint, fetchPinStatus]);
+  }, [getEndpoint, fetchPinStatus, getAuthToken]);
 
   const removePin = useCallback(async (stylistId: number) => {
     setLoading(true);
     setError(null);
     try {
-      const userId = getStoredUserId();
-      if (!userId) {
+      const token = await getAuthToken();
+      if (!token) {
         setError("Authentication required. Please log in.");
         setLoading(false);
         return false;
@@ -111,7 +112,7 @@ export function useOwnerPinManagement(shopSlug?: string) {
 
       const res = await fetch(getEndpoint(`/stylists/${stylistId}/pin`), {
         method: "DELETE",
-        headers: { "X-User-Id": userId },
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         await fetchPinStatus(stylistId);
@@ -128,7 +129,7 @@ export function useOwnerPinManagement(shopSlug?: string) {
     } finally {
       setLoading(false);
     }
-  }, [getEndpoint, fetchPinStatus]);
+  }, [getEndpoint, fetchPinStatus, getAuthToken]);
 
   const openModal = useCallback((stylistId: number, stylistName: string) => {
     setSelectedStylistId(stylistId);

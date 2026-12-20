@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useParams, useRouter } from "next/navigation";
+import { useAuth } from "@clerk/nextjs";
 import {
   Store,
   Scissors,
@@ -22,7 +23,6 @@ import {
 import {
   getApiBase,
   getShopBySlug,
-  getStoredUserId,
   type Shop,
 } from "@/lib/api";
 
@@ -118,14 +118,14 @@ function WelcomeStep({ shop, onNext, onSkipAll }: WelcomeStepProps) {
 
 interface ServicesStepProps {
   slug: string;
-  userId: string;
+  getAuthToken: () => Promise<string | null>;
   services: QuickService[];
   setServices: React.Dispatch<React.SetStateAction<QuickService[]>>;
   onNext: () => void;
   onSkip: () => void;
 }
 
-function ServicesStep({ slug, userId, services, setServices, onNext, onSkip }: ServicesStepProps) {
+function ServicesStep({ slug, getAuthToken, services, setServices, onNext, onSkip }: ServicesStepProps) {
   const API_BASE = getApiBase();
   const [isAdding, setIsAdding] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -148,11 +148,18 @@ function ServicesStep({ slug, userId, services, setServices, onNext, onSkip }: S
     setError(null);
 
     try {
+      const token = await getAuthToken();
+      if (!token) {
+        setError("Your session has expired. Please sign in again.");
+        setSaving(false);
+        return;
+      }
+
       const res = await fetch(`${API_BASE}/s/${slug}/owner/services/quick-add`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-User-Id": userId,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           name: form.name.trim(),
@@ -332,14 +339,14 @@ function ServicesStep({ slug, userId, services, setServices, onNext, onSkip }: S
 
 interface StaffStepProps {
   slug: string;
-  userId: string;
+  getAuthToken: () => Promise<string | null>;
   staff: QuickStylist[];
   setStaff: React.Dispatch<React.SetStateAction<QuickStylist[]>>;
   onNext: () => void;
   onSkip: () => void;
 }
 
-function StaffStep({ slug, userId, staff, setStaff, onNext, onSkip }: StaffStepProps) {
+function StaffStep({ slug, getAuthToken, staff, setStaff, onNext, onSkip }: StaffStepProps) {
   const API_BASE = getApiBase();
   const [isAdding, setIsAdding] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -356,11 +363,18 @@ function StaffStep({ slug, userId, staff, setStaff, onNext, onSkip }: StaffStepP
     setError(null);
 
     try {
+      const token = await getAuthToken();
+      if (!token) {
+        setError("Your session has expired. Please sign in again.");
+        setSaving(false);
+        return;
+      }
+
       const res = await fetch(`${API_BASE}/s/${slug}/owner/stylists/quick-add`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-User-Id": userId,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           name: form.name.trim(),
@@ -631,30 +645,34 @@ export default function ShopSetupWizard() {
   const params = useParams();
   const router = useRouter();
   const slug = params.slug as string;
+  const { isLoaded: authLoaded, isSignedIn, getToken } = useAuth();
 
   const [step, setStep] = useState<SetupStep>("welcome");
   const [shop, setShop] = useState<Shop | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const getAuthToken = useCallback(async () => {
+    if (!isSignedIn) return null;
+    return getToken();
+  }, [getToken, isSignedIn]);
 
   // Data collected during setup
   const [services, setServices] = useState<QuickService[]>([]);
   const [staff, setStaff] = useState<QuickStylist[]>([]);
 
-  // Load shop and user on mount
+  // Load shop once Clerk session is verified
   useEffect(() => {
+    if (!authLoaded) return;
+
+    if (!isSignedIn) {
+      router.push(`/sign-in?redirect_url=${encodeURIComponent(`/s/${slug}/setup`)}`);
+      return;
+    }
+
     async function init() {
       setLoading(true);
       try {
-        const storedUserId = getStoredUserId();
-        if (!storedUserId) {
-          // Redirect to owner landing if no user ID
-          router.push("/owner-landing");
-          return;
-        }
-        setUserId(storedUserId);
-
         const shopData = await getShopBySlug(slug);
         setShop(shopData);
       } catch (err) {
@@ -668,7 +686,7 @@ export default function ShopSetupWizard() {
     if (slug) {
       init();
     }
-  }, [slug, router]);
+  }, [slug, router, authLoaded, isSignedIn]);
 
   const handleSkipAll = () => {
     router.push(`/s/${slug}/owner`);
@@ -749,22 +767,22 @@ export default function ShopSetupWizard() {
               onSkipAll={handleSkipAll}
             />
           )}
-          {step === "services" && userId && (
+          {step === "services" && isSignedIn && (
             <ServicesStep
               key="services"
               slug={slug}
-              userId={userId}
+              getAuthToken={getAuthToken}
               services={services}
               setServices={setServices}
               onNext={() => setStep("staff")}
               onSkip={() => setStep("staff")}
             />
           )}
-          {step === "staff" && userId && (
+          {step === "staff" && isSignedIn && (
             <StaffStep
               key="staff"
               slug={slug}
-              userId={userId}
+              getAuthToken={getAuthToken}
               staff={staff}
               setStaff={setStaff}
               onNext={() => setStep("complete")}
