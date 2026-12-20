@@ -43,13 +43,16 @@ WHERE slug IS NULL OR timezone IS NULL;
 
 -- Ensure shop id=1 exists with proper defaults (the original shop)
 INSERT INTO shops (id, name, slug, timezone, address, category, created_at, updated_at)
-VALUES (1, 'Bishops Tempe', 'bishops-tempe', 'America/Phoenix', 'Tempe, Arizona', 'barbershop', NOW(), NOW())
+VALUES (1, 'Your Shop Name', 'your-shop-name', 'America/Phoenix', 'Tempe, Arizona', 'barbershop', NOW(), NOW())
 ON CONFLICT (id) DO UPDATE SET
     slug = COALESCE(shops.slug, EXCLUDED.slug),
     timezone = COALESCE(shops.timezone, EXCLUDED.timezone),
     address = COALESCE(shops.address, EXCLUDED.address),
     category = COALESCE(shops.category, EXCLUDED.category),
     updated_at = NOW();
+
+-- Advance serial sequence past explicit id=1 insert
+SELECT setval(pg_get_serial_sequence('shops', 'id'), COALESCE((SELECT MAX(id) FROM shops), 1), true);
 
 -- Now set NOT NULL constraints (after backfill)
 ALTER TABLE shops ALTER COLUMN slug SET NOT NULL;

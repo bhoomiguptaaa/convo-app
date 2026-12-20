@@ -19,11 +19,11 @@ CREATE INDEX IF NOT EXISTS idx_shops_longitude ON shops(longitude) WHERE longitu
 CREATE INDEX IF NOT EXISTS idx_shops_location ON shops(latitude, longitude) 
     WHERE latitude IS NOT NULL AND longitude IS NOT NULL;
 
--- Update existing shops with known coordinates (example: Bishops Tempe)
+-- Update existing shops with known coordinates (example: Your Shop Name)
 -- Tempe, AZ coordinates: approximately 33.4255° N, 111.9400° W
 UPDATE shops 
 SET latitude = 33.4255, longitude = -111.9400, updated_at = NOW()
-WHERE slug = 'bishops-tempe' AND latitude IS NULL;
+WHERE slug = 'your-shop-name' AND latitude IS NULL;
 
 -- Add comment explaining the columns
 COMMENT ON COLUMN shops.latitude IS 'Latitude coordinate for location-based search (WGS84)';
