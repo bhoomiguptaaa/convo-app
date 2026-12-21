@@ -33,11 +33,29 @@ def reset_settings_cache(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_verify_api_key_allows_omitted_header(monkeypatch):
-    """Omitting X-API-Key preserves RouterGPT pass-through even when no key is configured."""
+@pytest.mark.parametrize("omitted_or_blank", [None, "", "   ", "\t\n"])
+async def test_verify_api_key_rejects_omitted_or_blank_header(monkeypatch, omitted_or_blank):
+    """Omitting or sending a blank X-API-Key header must fail closed with HTTP 401."""
+    monkeypatch.setenv("PUBLIC_BOOKING_API_KEY", TEST_DUMMY_KEY)
+    get_settings.cache_clear()
+
+    with pytest.raises(HTTPException) as exc_info:
+        await verify_api_key(omitted_or_blank)
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Missing API key"
+
+
+@pytest.mark.asyncio
+async def test_verify_api_key_rejects_omitted_header_even_when_server_key_unset(monkeypatch):
+    """Omitting X-API-Key still raises HTTP 401 even when PUBLIC_BOOKING_API_KEY is unset."""
     monkeypatch.setattr(public_booking, "get_settings", lambda: Settings(_env_file=None))
 
-    assert await verify_api_key(None) is True
+    with pytest.raises(HTTPException) as exc_info:
+        await verify_api_key(None)
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Missing API key"
 
 
 @pytest.mark.asyncio

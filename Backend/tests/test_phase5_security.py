@@ -533,3 +533,182 @@ async def test_owner_chat_requires_explicit_shop_id_argument():
         )
     with pytest.raises(TypeError):
         await owner_chat.get_call_context_for_query("calls today", session)
+
+
+# ────────────────────────────────────────────────────────────────
+# 5. Twilio Signature Verification & Public API Key Enforcement
+# ────────────────────────────────────────────────────────────────
+
+
+def _make_twilio_request(
+    *,
+    path: str = "/twilio/voice",
+    query: str = "",
+    proto: str = "https",
+    host: str = "api.example.com",
+    signature: str | None = None,
+) -> MagicMock:
+    headers: dict[str, str] = {
+        "x-forwarded-proto": proto,
+        "x-forwarded-host": host,
+    }
+    if signature is not None:
+        headers["X-Twilio-Signature"] = signature
+    req = MagicMock()
+    req.headers = headers
+    req.url = SimpleNamespace(path=path, query=query, scheme=proto, netloc=host)
+    return req
+
+
+def test_twilio_verify_signature_defaults_to_true():
+    from app.core.config import Settings
+
+    assert Settings(_env_file=None).twilio_verify_signature is True
+
+
+def test_verify_twilio_signature_fails_closed_without_auth_token(monkeypatch):
+    from app import voice
+    from app.core.config import Settings
+
+    monkeypatch.setattr(voice, "get_settings", lambda: Settings(_env_file=None))
+    req = _make_twilio_request(signature="dummy-sig")
+    assert voice.verify_twilio_signature(req, {"CallSid": "CA123"}) is False
+
+
+def test_verify_twilio_signature_enforces_valid_hmac_signature(monkeypatch):
+    from twilio.request_validator import RequestValidator
+    from app import voice
+    from app.core.config import Settings
+
+    auth_token = "unit-test-twilio-auth-token-123456"
+    monkeypatch.setattr(
+        voice,
+        "get_settings",
+        lambda: Settings(_env_file=None, TWILIO_AUTH_TOKEN=auth_token),
+    )
+
+    form = {"CallSid": "CA123456", "To": "+15550009999"}
+    url = "https://api.example.com/twilio/voice?foo=bar"
+    valid_sig = RequestValidator(auth_token).compute_signature(url, form)
+
+    # Missing signature -> rejected
+    assert voice.verify_twilio_signature(
+        _make_twilio_request(path="/twilio/voice", query="foo=bar", signature=None),
+        form,
+    ) is False
+
+    # Wrong signature -> rejected
+    assert voice.verify_twilio_signature(
+        _make_twilio_request(path="/twilio/voice", query="foo=bar", signature="bad-signature=="),
+        form,
+    ) is False
+
+    # Tampered form field -> rejected
+    assert voice.verify_twilio_signature(
+        _make_twilio_request(path="/twilio/voice", query="foo=bar", signature=valid_sig),
+        {"CallSid": "CA999999", "To": "+15550009999"},
+    ) is False
+
+    # Valid Twilio signature -> accepted
+    assert voice.verify_twilio_signature(
+        _make_twilio_request(path="/twilio/voice", query="foo=bar", signature=valid_sig),
+        form,
+    ) is True
+
+    # Explicitly disabling verification allows unsigned local testing
+    monkeypatch.setattr(
+        voice,
+        "get_settings",
+        lambda: Settings(
+            _env_file=None,
+            TWILIO_AUTH_TOKEN=auth_token,
+            TWILIO_VERIFY_SIGNATURE=False,
+        ),
+    )
+    assert voice.verify_twilio_signature(
+        _make_twilio_request(path="/twilio/voice", query="foo=bar", signature=None),
+        form,
+    ) is True
+
+
+@pytest.mark.asyncio
+async def test_twilio_endpoints_reject_unsigned_requests_with_403(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import voice
+    from app.core.config import Settings
+    from app.core.db import get_session
+    from app.main import app
+    from app.routes_scoped import get_shop_context_from_slug
+
+    monkeypatch.setattr(
+        voice,
+        "get_settings",
+        lambda: Settings(_env_file=None, TWILIO_AUTH_TOKEN="unit-test-twilio-auth-token-123456"),
+    )
+
+    mock_session = AsyncMock()
+
+    async def override_session():
+        yield mock_session
+
+    async def override_slug_ctx():
+        return _make_shop_context(shop_id=17, slug="demo-shop")
+
+    app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_shop_context_from_slug] = override_slug_ctx
+    try:
+        client = TestClient(app)
+
+        resp_voice = client.post("/twilio/voice", data={"CallSid": "CA1", "To": "+15551234567"})
+        assert resp_voice.status_code == 403
+
+        resp_gather = client.post("/twilio/gather", data={"CallSid": "CA1", "SpeechResult": "hi"})
+        assert resp_gather.status_code == 403
+
+        resp_wa = client.post(
+            "/s/demo-shop/webhook/whatsapp",
+            data={"From": "whatsapp:+15551234567", "Body": "HELP"},
+        )
+        assert resp_wa.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_public_route_rejects_omitted_api_key_and_accepts_valid_key(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.core.db import get_session
+    from app.main import app
+    from app.tenancy.context import get_shop_context
+
+    api_key = "unit-test-public-api-key"
+    monkeypatch.setenv("PUBLIC_BOOKING_API_KEY", api_key)
+    get_settings.cache_clear()
+
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = []
+    mock_session = AsyncMock()
+    mock_session.execute = AsyncMock(return_value=result)
+
+    async def override_session():
+        yield mock_session
+
+    async def override_ctx():
+        return _make_shop_context(shop_id=17, slug="demo-shop")
+
+    app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_shop_context] = override_ctx
+    try:
+        client = TestClient(app)
+
+        resp_missing = client.get("/public/services")
+        assert resp_missing.status_code == 401
+
+        resp_scoped_missing = client.get("/s/demo-shop/public/services")
+        assert resp_scoped_missing.status_code == 401
+
+        resp_valid = client.get("/public/services", headers={"X-API-Key": api_key})
+        assert resp_valid.status_code == 200
+        assert resp_valid.json() == []
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()

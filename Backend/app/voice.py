@@ -47,6 +47,7 @@ from .tenancy import resolve_shop_from_twilio_to
 # ────────────────────────────────────────────────────────────────
 
 settings = get_settings()
+_INITIAL_SETTINGS = settings
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -171,23 +172,39 @@ async def generate_summary_for_call(call_sid: str) -> None:
 
 
 def verify_twilio_signature(request: Request, form: dict) -> bool:
-    """Verify request is from Twilio. Skip if verification disabled or no token."""
-    # Check if signature verification is enabled
-    if not getattr(settings, 'twilio_verify_signature', False):
+    """Verify request signature came from Twilio. Fails closed when token or signature is missing."""
+    current_settings = get_settings() if settings is _INITIAL_SETTINGS else settings
+    if not getattr(current_settings, "twilio_verify_signature", True):
         return True
-    
-    token = settings.twilio_auth_token
+
+    raw_token = current_settings.twilio_auth_token
+    token = raw_token.strip() if isinstance(raw_token, str) else ""
     if not token:
-        logger.warning("No Twilio auth token set, skipping signature verification")
-        return True
-    
+        logger.error("Twilio signature verification is enabled but TWILIO_AUTH_TOKEN is not configured")
+        return False
+
+    signature = (request.headers.get("X-Twilio-Signature") or "").strip()
+    if not signature:
+        logger.warning("Twilio request rejected: missing X-Twilio-Signature header")
+        return False
+
     validator = RequestValidator(token)
-    # Reconstruct the full URL Twilio used
-    forwarded_proto = request.headers.get("x-forwarded-proto", "http")
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "localhost")
+    forwarded_proto = (
+        (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
+        or getattr(request.url, "scheme", "")
+        or "http"
+    )
+    host = (
+        (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+        or request.headers.get("host")
+        or getattr(request.url, "netloc", "")
+        or "localhost"
+    )
+    query = getattr(request.url, "query", "")
     url = f"{forwarded_proto}://{host}{request.url.path}"
-    signature = request.headers.get("X-Twilio-Signature", "")
-    
+    if query:
+        url = f"{url}?{query}"
+
     return validator.validate(url, form, signature)
 
 

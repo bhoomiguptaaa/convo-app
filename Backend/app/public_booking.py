@@ -183,16 +183,16 @@ def cleanup_expired_quotes():
 
 async def verify_api_key(x_api_key: str = Header(None, alias="X-API-Key")):
     """
-    Verify API key for public endpoints (OPTIONAL for Phase 5 RouterGPT).
-    
-    Phase 5: API key is optional. When using /s/{slug}/public/... endpoints,
-    shop identification comes from the URL slug, not API key.
-    
-    For backward compatibility with old /public/... endpoints, API key is still checked
-    whenever the X-API-Key header is provided.
+    Verify the required X-API-Key header for public booking endpoints.
+
+    Fails closed with HTTP 401 when the header is missing, empty, or mismatched,
+    and raises HTTP 503 when PUBLIC_BOOKING_API_KEY is unset or blank.
     """
-    if not x_api_key:
-        return True
+    if not isinstance(x_api_key, str) or not x_api_key.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing API key",
+        )
 
     current_settings = get_settings() if settings is _INITIAL_SETTINGS else settings
     configured_key = current_settings.public_booking_api_key

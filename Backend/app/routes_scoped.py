@@ -4399,6 +4399,7 @@ async def create_public_cab_booking(
     description="Receives incoming WhatsApp messages from Twilio for cab booking requests.",
 )
 async def whatsapp_webhook(
+    request: Request,
     ctx: ShopContext = Depends(get_shop_context_from_slug),
     session: AsyncSession = Depends(get_session),
     Body: str = Form(...),
@@ -4411,18 +4412,28 @@ async def whatsapp_webhook(
     Handles incoming customer messages for cab bookings and cancellations.
     
     Flow:
-    1. Parse message to extract booking details OR detect cancel intent
-    2. If cancel: Show list of rides, handle selection
-    3. If booking: Calculate route and price
-    4. Send price quote to customer
-    5. Create booking (auto-confirm for now)
-    6. Send confirmation message
+    1. Verify Twilio webhook signature
+    2. Parse message to extract booking details OR detect cancel intent
+    3. If cancel: Show list of rides, handle selection
+    4. If booking: Calculate route and price
+    5. Send price quote to customer
+    6. Create booking (auto-confirm for now)
+    7. Send confirmation message
     
     Twilio sends form-encoded data:
     - From: Customer's WhatsApp number (e.g., whatsapp:+1234567890)
     - Body: Message text
     - MessageSid: Unique message ID
     """
+    from .voice import verify_twilio_signature
+
+    form = dict(await request.form())
+    if not verify_twilio_signature(request, form):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid Twilio signature",
+        )
+
     from .whatsapp import (
         parse_booking_request,
         BookingParseError,
