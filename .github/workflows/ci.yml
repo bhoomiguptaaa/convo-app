@@ -63,6 +63,7 @@ jobs:
             tests/test_phase4_routing.py \
             tests/test_phase5_routergpt.py \
             tests/test_phase5_security.py \
+            tests/test_phase7_concurrency.py::TestDoubleBookingUnit \
             tests/test_promos.py \
             tests/test_public_booking_api_key.py \
             tests/test_rag_smoke.py \
@@ -111,7 +112,7 @@ jobs:
             sudo apt-get install -y --no-install-recommends postgresql-client
           fi
 
-      - name: Apply SQL migrations (000 through 016)
+      - name: Apply SQL migrations (000 through 017)
         env:
           PGPASSWORD: convo
         run: |
@@ -141,6 +142,17 @@ jobs:
                OR to_regclass('public.schema_migrations') IS NULL THEN
               RAISE EXCEPTION 'One or more expected core tables are missing';
             END IF;
+            IF NOT EXISTS (
+              SELECT 1
+              FROM pg_constraint c
+              JOIN pg_class t ON t.oid = c.conrelid
+              JOIN pg_namespace n ON n.oid = t.relnamespace
+              WHERE n.nspname = 'public'
+                AND t.relname = 'bookings'
+                AND c.conname = 'no_overlapping_active_bookings'
+            ) THEN
+              RAISE EXCEPTION 'Expected exclusion constraint no_overlapping_active_bookings is missing';
+            END IF;
           END
           $$;
           SQL
@@ -154,6 +166,7 @@ jobs:
         run: |
           pytest -v \
             tests/test_phase6_onboarding.py \
+            tests/test_phase7_concurrency.py::TestDoubleBookingConcurrentPostgres \
             tests/test_phase7_security.py \
             tests/test_tenant_isolation.py
 

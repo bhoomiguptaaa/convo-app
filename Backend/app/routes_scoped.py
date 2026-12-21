@@ -46,6 +46,11 @@ from .auth import (
     log_audit,
     require_owner_or_manager,
 )
+from .booking_locking import (
+    commit_booking_or_raise_conflict,
+    lock_stylist_for_booking,
+    raise_for_slot_conflict,
+)
 from .cab_booking import (
     CabBookingCreateRequest,
     CabBookingDetailResponse,
@@ -1528,12 +1533,26 @@ async def scoped_reschedule_booking(
     duration_minutes = service.duration_minutes if service else 30
     
     # Calculate new times
-    new_start_utc = to_utc_from_local(new_date, new_time, request.tz_offset_minutes)
+    new_start_utc = to_utc_from_local(new_date, new_time, request.tz_offset_minutes).replace(tzinfo=timezone.utc)
     new_end_utc = new_start_utc + timedelta(minutes=duration_minutes)
-    
+
+    await lock_stylist_for_booking(session, ctx.shop_id, booking.stylist_id)
+    if booking.status in (BookingStatus.HOLD, BookingStatus.CONFIRMED):
+        await raise_for_slot_conflict(
+            session,
+            shop_id=ctx.shop_id,
+            stylist_id=booking.stylist_id,
+            start_at_utc=new_start_utc,
+            end_at_utc=new_end_utc,
+            now_utc=datetime.now(timezone.utc),
+            exclude_booking_id=booking.id,
+            held_detail="Slot not available",
+            booked_detail="Slot not available",
+        )
+
     booking.start_at_utc = new_start_utc
     booking.end_at_utc = new_end_utc
-    await session.commit()
+    await commit_booking_or_raise_conflict(session, conflict_detail="Slot not available")
     
     return {
         "status": "rescheduled",

@@ -25,6 +25,11 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .booking_locking import (
+    commit_booking_or_raise_conflict,
+    lock_stylist_for_booking,
+    raise_for_slot_conflict,
+)
 from .core.config import get_settings
 from .core.db import get_session
 from .tenancy.context import get_shop_context, ShopContext  # Phase 3: Multi-tenant context
@@ -1099,33 +1104,20 @@ async def confirm_booking_quote(
             detail="Quote has expired. Please create a new quote.",
         )
     
-    # Re-check for conflicts (slot may have been taken)
-    result = await session.execute(
-        select(Booking).where(
-            Booking.shop_id == quote.shop_id,
-            Booking.stylist_id == quote.stylist_id,
-            Booking.end_at_utc > quote.start_at_utc,
-            Booking.start_at_utc < quote.end_at_utc,
-            Booking.status.in_([BookingStatus.HOLD, BookingStatus.CONFIRMED]),
-        )
+    # Lock the target stylist row and re-check for conflicts atomically.
+    await lock_stylist_for_booking(session, quote.shop_id, quote.stylist_id)
+    await raise_for_slot_conflict(
+        session,
+        shop_id=quote.shop_id,
+        stylist_id=quote.stylist_id,
+        start_at_utc=quote.start_at_utc,
+        end_at_utc=quote.end_at_utc,
+        now_utc=now_utc,
+        held_detail="Sorry, this slot was just taken by another customer. Please choose a different time.",
+        booked_detail="Sorry, this slot was just booked by another customer. Please choose a different time.",
+        on_conflict=lambda: _quote_store.pop(quote_token, None),
     )
-    conflicts = result.scalars().all()
-    
-    for existing in conflicts:
-        if existing.status == BookingStatus.HOLD:
-            if existing.hold_expires_at_utc and existing.hold_expires_at_utc > now_utc:
-                del _quote_store[quote_token]
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Sorry, this slot was just taken by another customer. Please choose a different time.",
-                )
-        elif overlap(quote.start_at_utc, quote.end_at_utc, existing.start_at_utc, existing.end_at_utc):
-            del _quote_store[quote_token]
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Sorry, this slot was just booked by another customer. Please choose a different time.",
-            )
-    
+
     # Ensure customer record exists
     if quote.customer_email or quote.customer_phone:
         await get_or_create_customer_by_identity(
@@ -1149,7 +1141,11 @@ async def confirm_booking_quote(
         hold_expires_at_utc=None,
     )
     session.add(booking)
-    await session.commit()
+    await commit_booking_or_raise_conflict(
+        session,
+        conflict_detail="Sorry, this slot was just booked by another customer. Please choose a different time.",
+        on_conflict=lambda: _quote_store.pop(quote_token, None),
+    )
     await session.refresh(booking)
     
     # Store idempotency record (tracks that this quote was confirmed)

@@ -64,6 +64,11 @@ from .router_gpt import router as router_gpt_router  # Phase 5: RouterGPT discov
 from .onboarding import router as onboarding_router  # Phase 6: Global onboarding endpoints
 from .rate_limiter import RateLimiter, RateLimitHeadersMiddleware  # Phase 5: Rate limiting
 from .auth import get_current_user_id, require_owner_or_manager
+from .booking_locking import (
+    commit_booking_or_raise_conflict,
+    lock_stylist_for_booking,
+    raise_for_slot_conflict,
+)
 from .employee_auth import (
     EMPLOYEE_SESSION_TTL_HOURS,
     create_employee_token,
@@ -1548,7 +1553,7 @@ async def chat_endpoint(
                 customer_phone=customer_phone,
                 tz_offset_minutes=int(tz_offset),
             )
-            hold_result = await create_hold(payload, session)
+            hold_result = await create_hold(payload, session, ctx=ctx)
 
             svc = await fetch_service(session, service_id)
             stylist = await fetch_stylist(session, stylist_id)
@@ -4007,6 +4012,20 @@ async def _reschedule_owner_booking_internal(
     end_at_utc = start_at_utc + duration
     now = datetime.now(timezone.utc)
 
+    await lock_stylist_for_booking(session, ctx.shop_id, stylist.id)
+    if booking.status in (BookingStatus.HOLD, BookingStatus.CONFIRMED):
+        await raise_for_slot_conflict(
+            session,
+            shop_id=ctx.shop_id,
+            stylist_id=stylist.id,
+            start_at_utc=start_at_utc,
+            end_at_utc=end_at_utc,
+            now_utc=now,
+            exclude_booking_id=booking.id,
+            held_detail="Slot not available",
+            booked_detail="Slot not available",
+        )
+
     blocked = await get_active_bookings_for_stylist(
         session,
         stylist.id,
@@ -4021,7 +4040,7 @@ async def _reschedule_owner_booking_internal(
     booking.stylist_id = stylist.id
     booking.start_at_utc = start_at_utc
     booking.end_at_utc = end_at_utc
-    await session.commit()
+    await commit_booking_or_raise_conflict(session, conflict_detail="Slot not available")
     return {"ok": True}
 
 
@@ -4146,30 +4165,21 @@ async def create_hold(
     start_at_utc = to_utc_from_local(local_date, local_time, payload.tz_offset_minutes)
     end_at_utc = start_at_utc + duration
 
+    effective_shop_id = ctx.shop_id if isinstance(ctx, ShopContext) else service.shop_id
     now = datetime.now(timezone.utc)
 
-    # Check conflicts
-    result = await session.execute(
-        select(Booking).where(
-            Booking.stylist_id == stylist.id,
-            Booking.end_at_utc > start_at_utc,
-            Booking.start_at_utc < end_at_utc,
-            Booking.status.in_([BookingStatus.HOLD, BookingStatus.CONFIRMED]),
-        )
+    # Lock the target stylist row so concurrent slot holds serialize cleanly.
+    await lock_stylist_for_booking(session, service.shop_id, stylist.id)
+    await raise_for_slot_conflict(
+        session,
+        shop_id=service.shop_id,
+        stylist_id=stylist.id,
+        start_at_utc=start_at_utc,
+        end_at_utc=end_at_utc,
+        now_utc=now,
+        held_detail="Slot is held by another user",
+        booked_detail="Slot already booked",
     )
-    conflicts = result.scalars().all()
-    for existing in conflicts:
-        if existing.status == BookingStatus.HOLD:
-            if existing.hold_expires_at_utc and existing.hold_expires_at_utc > now:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Slot is held by another user",
-                )
-        elif overlap(start_at_utc, end_at_utc, existing.start_at_utc, existing.end_at_utc):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Slot already booked",
-            )
 
     hold_expires_at = now + timedelta(minutes=settings.hold_ttl_minutes)
 
@@ -4189,7 +4199,7 @@ async def create_hold(
             select(func.count())
             .select_from(Booking)
             .where(
-                Booking.shop_id == ctx.shop_id,
+                Booking.shop_id == effective_shop_id,
                 Booking.customer_email == customer_email,
                 Booking.status == BookingStatus.CONFIRMED,
             )
@@ -4200,14 +4210,14 @@ async def create_hold(
     selected_promo: Promo | None = None
     if payload.promo_id:
         promo_result = await session.execute(
-            select(Promo).where(Promo.id == payload.promo_id, Promo.shop_id == ctx.shop_id, Promo.active.is_(True))
+            select(Promo).where(Promo.id == payload.promo_id, Promo.shop_id == effective_shop_id, Promo.active.is_(True))
         )
         candidate_promo = promo_result.scalar_one_or_none()
         if candidate_promo:
             # Validate the promo is still valid (check dates, constraints, etc.)
             # We use a permissive context that doesn't check trigger_point for frontend-provided promos
             impressions = await build_promo_impression_snapshot(
-                session, ctx.shop_id, customer_email, None, local_day
+                session, effective_shop_id, customer_email, None, local_day
             )
             # Create context for validation without trigger_point check
             validation_context = PromoEligibilityContext(
@@ -4242,12 +4252,12 @@ async def create_hold(
         )
 
         impressions = await build_promo_impression_snapshot(
-            session, ctx.shop_id, customer_email, None, local_day
+            session, effective_shop_id, customer_email, None, local_day
         )
 
         promo_result = await session.execute(
             select(Promo)
-            .where(Promo.shop_id == ctx.shop_id, Promo.active.is_(True))
+            .where(Promo.shop_id == effective_shop_id, Promo.active.is_(True))
             .order_by(Promo.priority.desc(), Promo.id)
         )
         promos = promo_result.scalars().all()
@@ -4280,7 +4290,7 @@ async def create_hold(
         hold_expires_at_utc=hold_expires_at,
     )
     session.add(booking)
-    await session.commit()
+    await commit_booking_or_raise_conflict(session)
     await session.refresh(booking)
 
     return HoldResponse(
@@ -4304,6 +4314,15 @@ async def confirm_booking(payload: ConfirmRequest, session: AsyncSession = Depen
     if booking.status != BookingStatus.HOLD:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Booking not on hold")
 
+    await lock_stylist_for_booking(session, booking.shop_id, booking.stylist_id)
+    await session.refresh(booking)
+
+    if booking.status == BookingStatus.CONFIRMED:
+        return ConfirmResponse(ok=True, booking_id=booking.id, status=booking.status)
+
+    if booking.status != BookingStatus.HOLD:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Booking not on hold")
+
     now = datetime.now(timezone.utc)
     if not booking.hold_expires_at_utc or booking.hold_expires_at_utc <= now:
         booking.status = BookingStatus.EXPIRED
@@ -4311,21 +4330,17 @@ async def confirm_booking(payload: ConfirmRequest, session: AsyncSession = Depen
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Hold expired")
 
     # Ensure no new conflicts appeared before confirming
-    result = await session.execute(
-        select(Booking).where(
-            Booking.id != booking.id,
-            Booking.stylist_id == booking.stylist_id,
-            Booking.end_at_utc > booking.start_at_utc,
-            Booking.start_at_utc < booking.end_at_utc,
-            Booking.status.in_([BookingStatus.HOLD, BookingStatus.CONFIRMED]),
-        )
+    await raise_for_slot_conflict(
+        session,
+        shop_id=booking.shop_id,
+        stylist_id=booking.stylist_id,
+        start_at_utc=booking.start_at_utc,
+        end_at_utc=booking.end_at_utc,
+        now_utc=now,
+        exclude_booking_id=booking.id,
+        held_detail="Slot held by another user",
+        booked_detail="Slot already booked",
     )
-    conflicts = result.scalars().all()
-    for existing in conflicts:
-        if existing.status == BookingStatus.CONFIRMED:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Slot already booked")
-        if existing.is_hold_active(now):
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Slot held by another user")
 
     result = await session.execute(
         select(Service, Stylist).where(
@@ -4358,7 +4373,7 @@ async def confirm_booking(payload: ConfirmRequest, session: AsyncSession = Depen
 
     booking.status = BookingStatus.CONFIRMED
     await update_customer_stats(session, booking, service, stylist)
-    await session.commit()
+    await commit_booking_or_raise_conflict(session)
     await session.refresh(booking)
 
     if booking.customer_email:
