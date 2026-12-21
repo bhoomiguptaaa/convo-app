@@ -51,6 +51,16 @@ class Settings(BaseSettings):
     clerk_secret_key: str | None = Field(default=None, alias="CLERK_SECRET_KEY")
     clerk_publishable_key: str | None = Field(default=None, alias="CLERK_PUBLISHABLE_KEY")
     clerk_frontend_api: str | None = Field(default=None, alias="CLERK_FRONTEND_API")
+    clerk_jwks_ttl_seconds: int = Field(
+        default=3600,
+        alias="CLERK_JWKS_TTL_SECONDS",
+        description="TTL in seconds for cached Clerk JWKS public keys",
+    )
+    clerk_jwks_refresh_cooldown_seconds: int = Field(
+        default=30,
+        alias="CLERK_JWKS_REFRESH_COOLDOWN_SECONDS",
+        description="Minimum cooldown in seconds between forced JWKS refreshes",
+    )
 
     model_config = SettingsConfigDict(env_file=(".env", "Backend/.env", "backend/.env"), extra="ignore")
 

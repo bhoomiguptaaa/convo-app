@@ -5,17 +5,25 @@ and service booking listings execute in constant O(1) queries regardless of N
 (stylists/bookings count), enforce shop_id scoping, and handle empty inputs.
 """
 
+import asyncio
 from datetime import date, datetime, time, timedelta, timezone
 import os
 import sys
+import threading
+import time as py_time
+from types import SimpleNamespace
 import uuid
 
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
+import httpx
+import jwt
 import pytest
 from sqlalchemy.dialects import postgresql
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import main as app_main
+from app import clerk_auth, main as app_main
 from app import public_booking, routes_scoped
 from app.models import (
     Booking,
@@ -504,3 +512,256 @@ class TestBookingLookupsO1Queries:
         assert items_20[0].stylist_name == "Unknown Stylist"
         assert items_20[1].stylist_name == stylist.name
         assert "LEFT OUTER JOIN stylists" in sess_20.executed_sql[0]
+
+
+def _generate_rsa_keypair(kid: str) -> tuple:
+    """Create an ephemeral RS256 keypair and JWK dictionary in memory."""
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk_dict = jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key(), as_dict=True)
+    jwk_dict.update({"kid": kid, "use": "sig", "alg": "RS256"})
+    return private_key, jwk_dict
+
+
+def _sign_clerk_jwt(
+    private_key,
+    *,
+    kid: str | None = "key-1",
+    sub: str = "user_test_1",
+    iss: str = "https://clerk.example.com",
+    exp_offset_seconds: int = 300,
+) -> str:
+    """Sign an RS256 test JWT matching Clerk's issuer/kid format."""
+    headers = {"kid": kid} if kid is not None else {}
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    return jwt.encode(
+        {"sub": sub, "iss": iss, "exp": now_ts + exp_offset_seconds},
+        private_key,
+        algorithm="RS256",
+        headers=headers,
+    )
+
+
+class TestClerkJwksCache:
+    """DB-free unit tests for monotonic TTL JWKS caching, locking, rotation, and safety."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_jwks_cache(self):
+        clerk_auth.clear_jwks_cache()
+        yield
+        clerk_auth.clear_jwks_cache()
+
+    @staticmethod
+    def _patch_settings(monkeypatch, *, ttl: int = 3600, cooldown: int = 30):
+        fake_settings = SimpleNamespace(
+            clerk_secret_key="sk_test_dummy",
+            clerk_frontend_api="clerk.example.com",
+            clerk_jwks_ttl_seconds=ttl,
+            clerk_jwks_refresh_cooldown_seconds=cooldown,
+        )
+        monkeypatch.setattr(clerk_auth, "get_settings", lambda: fake_settings)
+        return fake_settings
+
+    @staticmethod
+    def _install_mock_httpx(monkeypatch, handler):
+        calls = {"count": 0}
+        count_lock = threading.Lock()
+
+        class _FakeResponse:
+            def __init__(self, status_code: int, payload, text: str = ""):
+                self.status_code = status_code
+                self._payload = payload
+                self.text = text
+
+            def raise_for_status(self) -> None:
+                if self.status_code >= 400:
+                    req = httpx.Request("GET", "https://api.clerk.com/v1/jwks")
+                    resp = httpx.Response(self.status_code, text=self.text, request=req)
+                    raise httpx.HTTPStatusError(
+                        f"HTTP {self.status_code}",
+                        request=req,
+                        response=resp,
+                    )
+
+            def json(self):
+                return self._payload
+
+        class _FakeHttpxClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def get(self, url: str, headers: dict | None = None):
+                with count_lock:
+                    calls["count"] += 1
+                    idx = calls["count"]
+                status_code, payload = handler(idx, url, headers)
+                return _FakeResponse(status_code, payload, text=str(payload))
+
+        monkeypatch.setattr(clerk_auth.httpx, "Client", _FakeHttpxClient)
+        return calls
+
+    def test_jwks_cache_ttl_hit_and_expiry_uses_monotonic_clock(self, monkeypatch):
+        self._patch_settings(monkeypatch, ttl=3600, cooldown=30)
+        priv1, jwk1 = _generate_rsa_keypair("key-1")
+        token = _sign_clerk_jwt(priv1, kid="key-1", sub="user_ttl")
+
+        clock = {"now": 100.0}
+        monkeypatch.setattr(clerk_auth.time, "monotonic", lambda: clock["now"])
+        calls = self._install_mock_httpx(monkeypatch, lambda idx, url, hdrs: (200, {"keys": [jwk1]}))
+
+        # Cold fetch -> 1 upstream call; subsequent verifications within TTL reuse cache
+        for dt in (0.0, 50.0, 1800.0, 3599.0):
+            clock["now"] = 100.0 + dt
+            decoded = clerk_auth.verify_clerk_token(token)
+            assert decoded["sub"] == "user_ttl"
+        assert calls["count"] == 1
+
+        # Advance monotonic clock past TTL (3600s) -> triggers exactly 1 refresh fetch
+        clock["now"] = 100.0 + 3600.0
+        decoded_after_ttl = clerk_auth.verify_clerk_token(token)
+        assert decoded_after_ttl["sub"] == "user_ttl"
+        assert calls["count"] == 2
+
+    @pytest.mark.asyncio
+    async def test_jwks_single_flight_concurrency_10_cold_requests_one_fetch(self, monkeypatch):
+        self._patch_settings(monkeypatch, ttl=3600, cooldown=30)
+        priv1, jwk1 = _generate_rsa_keypair("key-conc")
+        token = _sign_clerk_jwt(priv1, kid="key-conc", sub="user_conc")
+
+        def _slow_fetch(idx: int, url: str, hdrs: dict | None):
+            py_time.sleep(0.05)
+            return 200, {"keys": [jwk1]}
+
+        calls = self._install_mock_httpx(monkeypatch, _slow_fetch)
+
+        results = await asyncio.gather(
+            *(asyncio.to_thread(clerk_auth.verify_clerk_token, token) for _ in range(10))
+        )
+
+        assert len(results) == 10
+        assert all(r["sub"] == "user_conc" for r in results)
+        assert calls["count"] == 1
+
+    def test_jwks_key_rotation_and_unknown_kid_cooldown_prevent_refresh_storms(self, monkeypatch):
+        self._patch_settings(monkeypatch, ttl=3600, cooldown=30)
+        priv1, jwk1 = _generate_rsa_keypair("key-1")
+        priv2, jwk2 = _generate_rsa_keypair("key-2")
+        token1 = _sign_clerk_jwt(priv1, kid="key-1", sub="user_1")
+        token2 = _sign_clerk_jwt(priv2, kid="key-2", sub="user_2")
+
+        clock = {"now": 100.0}
+        monkeypatch.setattr(clerk_auth.time, "monotonic", lambda: clock["now"])
+
+        current_jwks = {"payload": {"keys": [jwk1]}}
+        calls = self._install_mock_httpx(
+            monkeypatch,
+            lambda idx, url, hdrs: (200, current_jwks["payload"]),
+        )
+
+        # Warm cache with key-1
+        assert clerk_auth.verify_clerk_token(token1)["sub"] == "user_1"
+        assert calls["count"] == 1
+
+        # Forged/unknown kids within 30s cooldown must NOT trigger upstream refresh
+        for idx in range(5):
+            clock["now"] = 105.0 + idx
+            bogus_token = _sign_clerk_jwt(priv2, kid=f"bogus-{idx}")
+            with pytest.raises(HTTPException) as exc_info:
+                clerk_auth.verify_clerk_token(bogus_token)
+            assert exc_info.value.status_code == 401
+        assert calls["count"] == 1
+
+        # After cooldown elapses, Clerk rotates to key-2 -> 1 forced refresh succeeds
+        clock["now"] = 131.0
+        current_jwks["payload"] = {"keys": [jwk2]}
+        assert clerk_auth.verify_clerk_token(token2)["sub"] == "user_2"
+        assert calls["count"] == 2
+
+        # Subsequent key-2 verification hits warm cache
+        clock["now"] = 132.0
+        assert clerk_auth.verify_clerk_token(token2)["sub"] == "user_2"
+        assert calls["count"] == 2
+
+        # Unknown kid right after rotation is throttled again by cooldown
+        clock["now"] = 135.0
+        with pytest.raises(HTTPException) as exc_info2:
+            clerk_auth.verify_clerk_token(_sign_clerk_jwt(priv1, kid="still-unknown"))
+        assert exc_info2.value.status_code == 401
+        assert calls["count"] == 2
+
+    def test_jwks_upstream_failure_and_empty_payload_never_poison_cache(self, monkeypatch):
+        self._patch_settings(monkeypatch, ttl=3600, cooldown=30)
+        priv1, jwk1 = _generate_rsa_keypair("key-1")
+        priv2, jwk2 = _generate_rsa_keypair("key-2")
+        token1 = _sign_clerk_jwt(priv1, kid="key-1", sub="user_1")
+        token2 = _sign_clerk_jwt(priv2, kid="key-2", sub="user_2")
+
+        clock = {"now": 100.0}
+        monkeypatch.setattr(clerk_auth.time, "monotonic", lambda: clock["now"])
+
+        responses = [
+            (200, {"keys": []}),          # 1. Malformed/empty payload on cold cache -> 502
+            (500, {"error": "down"}),     # 2. HTTP 500 on cold cache -> 502
+            (200, {"keys": [jwk1]}),      # 3. Valid initial JWKS -> cached
+            (200, {"keys": []}),          # 4. Post-TTL malformed payload -> keep serving stale jwk1
+            (200, {"keys": [jwk2]}),      # 5. Recovery after cooldown -> refreshes to jwk2
+        ]
+        calls = self._install_mock_httpx(monkeypatch, lambda idx, url, hdrs: responses[idx - 1])
+
+        # 1 & 2: Cold failures reject with 502 and never poison cache
+        with pytest.raises(HTTPException) as exc1:
+            clerk_auth.verify_clerk_token(token1)
+        assert exc1.value.status_code == 502
+        assert clerk_auth._cached_jwks is None
+
+        with pytest.raises(HTTPException) as exc2:
+            clerk_auth.verify_clerk_token(token1)
+        assert exc2.value.status_code == 502
+        assert clerk_auth._cached_jwks is None
+
+        # 3: Recovers cleanly on valid response
+        assert clerk_auth.verify_clerk_token(token1)["sub"] == "user_1"
+        assert calls["count"] == 3
+
+        # 4: Post-TTL malformed response preserves stale keys without extending TTL
+        clock["now"] = 3800.0
+        assert clerk_auth.verify_clerk_token(token1)["sub"] == "user_1"
+        assert calls["count"] == 4
+        assert clerk_auth._cached_jwks == {"keys": [jwk1]}
+        assert clerk_auth._cached_jwks_expires_at < clock["now"]
+
+        # 5: Once failure cooldown passes, refreshes to jwk2 cleanly
+        clock["now"] = 3835.0
+        assert clerk_auth.verify_clerk_token(token2)["sub"] == "user_2"
+        assert calls["count"] == 5
+
+    def test_jwks_invalid_header_rejected_before_upstream_fetch(self, monkeypatch):
+        self._patch_settings(monkeypatch, ttl=3600, cooldown=30)
+        priv1, _ = _generate_rsa_keypair("key-1")
+        calls = self._install_mock_httpx(monkeypatch, lambda idx, url, hdrs: (500, {}))
+
+        with pytest.raises(HTTPException) as exc1:
+            clerk_auth.verify_clerk_token("not-a-jwt")
+        assert exc1.value.status_code == 401
+
+        no_kid_token = _sign_clerk_jwt(priv1, kid=None)
+        with pytest.raises(HTTPException) as exc2:
+            clerk_auth.verify_clerk_token(no_kid_token)
+        assert exc2.value.status_code == 401
+        assert calls["count"] == 0
+
+    def test_jwks_ttl_and_cooldown_clamping(self):
+        assert clerk_auth._resolve_ttl_seconds(SimpleNamespace(clerk_jwks_ttl_seconds=0)) == 3600
+        assert clerk_auth._resolve_ttl_seconds(SimpleNamespace(clerk_jwks_ttl_seconds=-10)) == 3600
+        assert clerk_auth._resolve_ttl_seconds(SimpleNamespace(clerk_jwks_ttl_seconds="invalid")) == 3600
+        assert clerk_auth._resolve_ttl_seconds(SimpleNamespace(clerk_jwks_ttl_seconds=999999)) == 86400
+        assert clerk_auth._resolve_ttl_seconds(SimpleNamespace(clerk_jwks_ttl_seconds=120)) == 120
+
+        assert clerk_auth._resolve_cooldown_seconds(SimpleNamespace(clerk_jwks_refresh_cooldown_seconds=-5)) == 30
+        assert clerk_auth._resolve_cooldown_seconds(SimpleNamespace(clerk_jwks_refresh_cooldown_seconds=99999)) == 3600
+        assert clerk_auth._resolve_cooldown_seconds(SimpleNamespace(clerk_jwks_refresh_cooldown_seconds=45)) == 45
