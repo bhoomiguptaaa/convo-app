@@ -881,6 +881,9 @@ class TestDoubleBookingConcurrentPostgres:
             await self._cleanup_fixture(session_factory, shop.id, email_prefix)
 
     @pytest.mark.asyncio
+    @pytest.mark.filterwarnings(
+        "ignore:SELECT statement has a cartesian product between FROM element.*:sqlalchemy.exc.SAWarning"
+    )
     async def test_back_to_back_and_rebook_after_cancelled_and_expired_hold(self, async_engine, monkeypatch):
         from app import main as app_main
         from app.main import ConfirmRequest, HoldRequest, confirm_booking, create_hold

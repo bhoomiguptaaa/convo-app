@@ -5,9 +5,11 @@ These fixtures ensure tests run against a local test database (convo_test)
 with proper transaction isolation and rollback.
 """
 import os
+import sys
 import asyncio
 import pytest
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from sqlalchemy.pool import NullPool
 from httpx import AsyncClient, ASGITransport
 
 # Ensure we're using a test database from environment
@@ -44,18 +46,20 @@ def event_loop():
 async def async_engine():
     """
     Create async SQLAlchemy engine for test database.
-    
-    Engine is created per test to ensure clean state.
+
+    Uses NullPool so asyncpg connections are never cached across function-scoped
+    event loops, and disposes any global app.core.db.engine on teardown.
     """
     engine = create_async_engine(
         TEST_DATABASE_URL,
         echo=False,
-        pool_pre_ping=True,
-        pool_size=5,
-        max_overflow=10
+        poolclass=NullPool,
     )
     yield engine
     await engine.dispose()
+    db_mod = sys.modules.get("app.core.db")
+    if db_mod is not None and getattr(db_mod, "engine", None) is not None:
+        await db_mod.engine.dispose()
 
 
 @pytest.fixture(scope="function")

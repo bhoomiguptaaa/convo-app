@@ -14,6 +14,7 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 # Import the models and helpers we're testing
 import sys
@@ -122,73 +123,67 @@ class TestServiceIsolation:
     """Test that services are properly isolated between shops."""
     
     @pytest.mark.asyncio
-    async def test_services_scoped_to_shop(self):
+    async def test_services_scoped_to_shop(self, async_session: AsyncSession):
         """Services from one shop should not be visible to another shop."""
         from app.tenancy.queries import list_services
-        from app.core.db import AsyncSessionLocal
         
-        async with AsyncSessionLocal() as session:
-            # Get services for shop 1
-            shop1_services = await list_services(session, shop_id=1)
-            shop1_ids = {s.id for s in shop1_services}
-            
-            # Get services for shop 2 (if exists)
-            shop2_services = await list_services(session, shop_id=2)
-            shop2_ids = {s.id for s in shop2_services}
-            
-            # Services should not overlap between shops
-            # (unless there are no services for shop 2, which is expected in single-tenant setup)
-            if shop2_services:
-                overlap = shop1_ids.intersection(shop2_ids)
-                assert len(overlap) == 0, f"Services {overlap} visible to multiple shops!"
+        # Get services for shop 1
+        shop1_services = await list_services(async_session, shop_id=1)
+        shop1_ids = {s.id for s in shop1_services}
+        
+        # Get services for shop 2 (if exists)
+        shop2_services = await list_services(async_session, shop_id=2)
+        shop2_ids = {s.id for s in shop2_services}
+        
+        # Services should not overlap between shops
+        # (unless there are no services for shop 2, which is expected in single-tenant setup)
+        if shop2_services:
+            overlap = shop1_ids.intersection(shop2_ids)
+            assert len(overlap) == 0, f"Services {overlap} visible to multiple shops!"
 
 
 class TestStylistIsolation:
     """Test that stylists are properly isolated between shops."""
     
     @pytest.mark.asyncio
-    async def test_stylists_scoped_to_shop(self):
+    async def test_stylists_scoped_to_shop(self, async_session: AsyncSession):
         """Stylists from one shop should not be visible to another shop."""
         from app.tenancy.queries import list_stylists
-        from app.core.db import AsyncSessionLocal
         
-        async with AsyncSessionLocal() as session:
-            # Get stylists for shop 1
-            shop1_stylists = await list_stylists(session, shop_id=1)
-            shop1_ids = {s.id for s in shop1_stylists}
-            
-            # Get stylists for shop 2 (if exists)
-            shop2_stylists = await list_stylists(session, shop_id=2)
-            shop2_ids = {s.id for s in shop2_stylists}
-            
-            # Stylists should not overlap between shops
-            if shop2_stylists:
-                overlap = shop1_ids.intersection(shop2_ids)
-                assert len(overlap) == 0, f"Stylists {overlap} visible to multiple shops!"
+        # Get stylists for shop 1
+        shop1_stylists = await list_stylists(async_session, shop_id=1)
+        shop1_ids = {s.id for s in shop1_stylists}
+        
+        # Get stylists for shop 2 (if exists)
+        shop2_stylists = await list_stylists(async_session, shop_id=2)
+        shop2_ids = {s.id for s in shop2_stylists}
+        
+        # Stylists should not overlap between shops
+        if shop2_stylists:
+            overlap = shop1_ids.intersection(shop2_ids)
+            assert len(overlap) == 0, f"Stylists {overlap} visible to multiple shops!"
 
 
 class TestPromoIsolation:
     """Test that promos are properly isolated between shops."""
     
     @pytest.mark.asyncio
-    async def test_promos_scoped_to_shop(self):
+    async def test_promos_scoped_to_shop(self, async_session: AsyncSession):
         """Promos from one shop should not be visible to another shop."""
         from app.tenancy.queries import list_promos
-        from app.core.db import AsyncSessionLocal
         
-        async with AsyncSessionLocal() as session:
-            # Get promos for shop 1
-            shop1_promos = await list_promos(session, shop_id=1)
-            shop1_ids = {p.id for p in shop1_promos}
-            
-            # Get promos for shop 2 (if exists)
-            shop2_promos = await list_promos(session, shop_id=2)
-            shop2_ids = {p.id for p in shop2_promos}
-            
-            # Promos should not overlap between shops
-            if shop2_promos:
-                overlap = shop1_ids.intersection(shop2_ids)
-                assert len(overlap) == 0, f"Promos {overlap} visible to multiple shops!"
+        # Get promos for shop 1
+        shop1_promos = await list_promos(async_session, shop_id=1)
+        shop1_ids = {p.id for p in shop1_promos}
+        
+        # Get promos for shop 2 (if exists)
+        shop2_promos = await list_promos(async_session, shop_id=2)
+        shop2_ids = {p.id for p in shop2_promos}
+        
+        # Promos should not overlap between shops
+        if shop2_promos:
+            overlap = shop1_ids.intersection(shop2_ids)
+            assert len(overlap) == 0, f"Promos {overlap} visible to multiple shops!"
 
 
 # ────────────────────────────────────────────────────────────────
@@ -199,50 +194,46 @@ class TestOwnershipValidation:
     """Test that ID lookups validate shop ownership."""
     
     @pytest.mark.asyncio
-    async def test_service_lookup_validates_shop(self):
+    async def test_service_lookup_validates_shop(self, async_session: AsyncSession):
         """get_service_by_id should only return services for the correct shop."""
         from app.tenancy.queries import get_service_by_id
-        from app.core.db import AsyncSessionLocal
         
-        async with AsyncSessionLocal() as session:
-            # Get first service from shop 1
-            result = await session.execute(
-                select(Service).where(Service.shop_id == 1).limit(1)
-            )
-            shop1_service = result.scalar_one_or_none()
+        # Get first service from shop 1
+        result = await async_session.execute(
+            select(Service).where(Service.shop_id == 1).limit(1)
+        )
+        shop1_service = result.scalar_one_or_none()
+        
+        if shop1_service:
+            # Should find it when querying with correct shop
+            found = await get_service_by_id(async_session, 1, shop1_service.id)
+            assert found is not None
+            assert found.id == shop1_service.id
             
-            if shop1_service:
-                # Should find it when querying with correct shop
-                found = await get_service_by_id(session, 1, shop1_service.id)
-                assert found is not None
-                assert found.id == shop1_service.id
-                
-                # Should NOT find it when querying with wrong shop
-                not_found = await get_service_by_id(session, 999, shop1_service.id)
-                assert not_found is None
+            # Should NOT find it when querying with wrong shop
+            not_found = await get_service_by_id(async_session, 999, shop1_service.id)
+            assert not_found is None
     
     @pytest.mark.asyncio
-    async def test_stylist_lookup_validates_shop(self):
+    async def test_stylist_lookup_validates_shop(self, async_session: AsyncSession):
         """get_stylist_by_id should only return stylists for the correct shop."""
         from app.tenancy.queries import get_stylist_by_id
-        from app.core.db import AsyncSessionLocal
         
-        async with AsyncSessionLocal() as session:
-            # Get first stylist from shop 1
-            result = await session.execute(
-                select(Stylist).where(Stylist.shop_id == 1).limit(1)
-            )
-            shop1_stylist = result.scalar_one_or_none()
+        # Get first stylist from shop 1
+        result = await async_session.execute(
+            select(Stylist).where(Stylist.shop_id == 1).limit(1)
+        )
+        shop1_stylist = result.scalar_one_or_none()
+        
+        if shop1_stylist:
+            # Should find it when querying with correct shop
+            found = await get_stylist_by_id(async_session, 1, shop1_stylist.id)
+            assert found is not None
+            assert found.id == shop1_stylist.id
             
-            if shop1_stylist:
-                # Should find it when querying with correct shop
-                found = await get_stylist_by_id(session, 1, shop1_stylist.id)
-                assert found is not None
-                assert found.id == shop1_stylist.id
-                
-                # Should NOT find it when querying with wrong shop
-                not_found = await get_stylist_by_id(session, 999, shop1_stylist.id)
-                assert not_found is None
+            # Should NOT find it when querying with wrong shop
+            not_found = await get_stylist_by_id(async_session, 999, shop1_stylist.id)
+            assert not_found is None
 
 
 # ────────────────────────────────────────────────────────────────
@@ -253,36 +244,32 @@ class TestChatIsolation:
     """Test that chat functions properly scope queries."""
     
     @pytest.mark.asyncio
-    async def test_get_services_context_scoped(self):
+    async def test_get_services_context_scoped(self, async_session: AsyncSession):
         """get_services_context should only include services for the shop."""
         from app.chat import get_services_context
-        from app.core.db import AsyncSessionLocal
         
-        async with AsyncSessionLocal() as session:
-            context = await get_services_context(session, shop_id=1)
-            
-            # Should return some text (assuming shop 1 has services)
-            assert isinstance(context, str)
-            # If no services, should say so
-            if "No services" not in context:
-                # Otherwise should contain "ID" markers
-                assert "ID" in context
+        context = await get_services_context(async_session, shop_id=1)
+        
+        # Should return some text (assuming shop 1 has services)
+        assert isinstance(context, str)
+        # If no services, should say so
+        if "No services" not in context:
+            # Otherwise should contain "ID" markers
+            assert "ID" in context
     
     @pytest.mark.asyncio
-    async def test_get_stylists_context_scoped(self):
+    async def test_get_stylists_context_scoped(self, async_session: AsyncSession):
         """get_stylists_context should only include stylists for the shop."""
         from app.chat import get_stylists_context
-        from app.core.db import AsyncSessionLocal
         
-        async with AsyncSessionLocal() as session:
-            context = await get_stylists_context(session, shop_id=1)
-            
-            # Should return some text
-            assert isinstance(context, str)
-            # If no stylists, should say so
-            if "No stylists" not in context:
-                # Otherwise should contain "ID" markers
-                assert "ID" in context
+        context = await get_stylists_context(async_session, shop_id=1)
+        
+        # Should return some text
+        assert isinstance(context, str)
+        # If no stylists, should say so
+        if "No stylists" not in context:
+            # Otherwise should contain "ID" markers
+            assert "ID" in context
 
 
 # ────────────────────────────────────────────────────────────────
