@@ -10,22 +10,42 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.models import Shop, ShopPhoneNumber, ShopMember, ShopMemberRole
 
 
+def _bearer_headers(user_id: str) -> dict[str, str]:
+    """Build Authorization Bearer header matching the mocked Clerk verifier."""
+    return {"Authorization": f"Bearer test-jwt-{user_id}"}
+
+
+@pytest.fixture
+def mock_clerk_auth(monkeypatch):
+    """Mock Clerk token verification cleanly without hitting remote JWKS."""
+    def _fake_verify_clerk_token(token: str) -> dict[str, str]:
+        if token.startswith("test-jwt-"):
+            sub = token.removeprefix("test-jwt-").strip()
+            if sub:
+                return {"sub": sub}
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+    monkeypatch.setattr("app.clerk_auth.verify_clerk_token", _fake_verify_clerk_token)
+
+
 # === POST /shops Tests ===
 
 @pytest.mark.asyncio
-async def test_create_shop_minimal(client, async_session):
+async def test_create_shop_minimal(client, async_session, mock_clerk_auth):
     """Test creating a shop with minimal required fields."""
     response = await client.post(
         "/shops",
         json={
             "name": "Test Salon",
             "owner_user_id": "user_123"
-        }
+        },
+        headers=_bearer_headers("user_123"),
     )
     
     assert response.status_code == 201
@@ -57,7 +77,7 @@ async def test_create_shop_minimal(client, async_session):
 
 
 @pytest.mark.asyncio
-async def test_create_shop_with_phone(client, async_session):
+async def test_create_shop_with_phone(client, async_session, mock_clerk_auth):
     """Test creating a shop with phone number creates shop_phone_numbers entry."""
     response = await client.post(
         "/shops",
@@ -68,7 +88,8 @@ async def test_create_shop_with_phone(client, async_session):
             "timezone": "America/New_York",
             "address": "123 Main St",
             "category": "Salon"
-        }
+        },
+        headers=_bearer_headers("user_456"),
     )
     
     assert response.status_code == 201
@@ -95,7 +116,7 @@ async def test_create_shop_with_phone(client, async_session):
 
 
 @pytest.mark.asyncio
-async def test_slug_generation_special_chars(client, async_session):
+async def test_slug_generation_special_chars(client, async_session, mock_clerk_auth):
     """Test slug generation handles special characters correctly."""
     test_cases = [
         ("Bella's Salon", "bella-s-salon"),  # Apostrophe becomes hyphen
@@ -106,12 +127,14 @@ async def test_slug_generation_special_chars(client, async_session):
     ]
     
     for i, (name, expected_slug) in enumerate(test_cases):
+        user_id = f"user_{i}"
         response = await client.post(
             "/shops",
             json={
                 "name": name,
-                "owner_user_id": f"user_{i}"
-            }
+                "owner_user_id": user_id,
+            },
+            headers=_bearer_headers(user_id),
         )
             
         assert response.status_code == 201
@@ -119,12 +142,13 @@ async def test_slug_generation_special_chars(client, async_session):
 
 
 @pytest.mark.asyncio
-async def test_slug_uniqueness_conflict_resolution(client, async_session):
+async def test_slug_uniqueness_conflict_resolution(client, async_session, mock_clerk_auth):
     """Test slug uniqueness handling with -2, -3 suffixes."""
     # Create first shop
     response1 = await client.post(
         "/shops",
-        json={"name": "Hair Studio", "owner_user_id": "user_a"}
+        json={"name": "Hair Studio", "owner_user_id": "user_a"},
+        headers=_bearer_headers("user_a"),
     )
     assert response1.status_code == 201
     assert response1.json()["slug"] == "hair-studio"
@@ -132,7 +156,8 @@ async def test_slug_uniqueness_conflict_resolution(client, async_session):
     # Create second shop with same slug base
     response2 = await client.post(
         "/shops",
-        json={"name": "Hair Studio", "owner_user_id": "user_b"}
+        json={"name": "Hair Studio", "owner_user_id": "user_b"},
+        headers=_bearer_headers("user_b"),
     )
     # Should fail due to name uniqueness
     assert response2.status_code == 409
@@ -141,7 +166,8 @@ async def test_slug_uniqueness_conflict_resolution(client, async_session):
     # Create shop with name that generates same slug but is unique
     response3 = await client.post(
         "/shops",
-        json={"name": "Hair-Studio", "owner_user_id": "user_c"}
+        json={"name": "Hair-Studio", "owner_user_id": "user_c"},
+        headers=_bearer_headers("user_c"),
     )
     assert response3.status_code == 201
     assert response3.json()["slug"] == "hair-studio-2"
@@ -149,33 +175,36 @@ async def test_slug_uniqueness_conflict_resolution(client, async_session):
     # Create another
     response4 = await client.post(
         "/shops",
-        json={"name": "HAIR STUDIO!", "owner_user_id": "user_d"}
+        json={"name": "HAIR STUDIO!", "owner_user_id": "user_d"},
+        headers=_bearer_headers("user_d"),
     )
     assert response4.status_code == 201
     assert response4.json()["slug"] == "hair-studio-3"
 
 
 @pytest.mark.asyncio
-async def test_duplicate_name_conflict(client, async_session):
+async def test_duplicate_name_conflict(client, async_session, mock_clerk_auth):
     """Test that duplicate shop names are rejected."""
     # Create first shop
     response1 = await client.post(
         "/shops",
-        json={"name": "Unique Salon", "owner_user_id": "user_1"}
+        json={"name": "Unique Salon", "owner_user_id": "user_1"},
+        headers=_bearer_headers("user_1"),
     )
     assert response1.status_code == 201
     
     # Try to create shop with same name
     response2 = await client.post(
         "/shops",
-        json={"name": "Unique Salon", "owner_user_id": "user_2"}
+        json={"name": "Unique Salon", "owner_user_id": "user_2"},
+        headers=_bearer_headers("user_2"),
     )
     assert response2.status_code == 409
     assert "already exists" in response2.json()["detail"]
 
 
 @pytest.mark.asyncio
-async def test_duplicate_phone_conflict_shop_phone_numbers(client, async_session):
+async def test_duplicate_phone_conflict_shop_phone_numbers(client, async_session, mock_clerk_auth):
     """Test that duplicate phone numbers in shop_phone_numbers are rejected."""
     # Create first shop with phone
     response1 = await client.post(
@@ -184,7 +213,8 @@ async def test_duplicate_phone_conflict_shop_phone_numbers(client, async_session
             "name": "First Salon",
             "phone_number": "+15559876543",
             "owner_user_id": "user_1"
-        }
+        },
+        headers=_bearer_headers("user_1"),
     )
     assert response1.status_code == 201
     
@@ -195,14 +225,15 @@ async def test_duplicate_phone_conflict_shop_phone_numbers(client, async_session
             "name": "Second Salon",
             "phone_number": "+15559876543",
             "owner_user_id": "user_2"
-        }
+        },
+        headers=_bearer_headers("user_2"),
     )
     assert response2.status_code == 409
     assert "already registered" in response2.json()["detail"].lower()
 
 
 @pytest.mark.asyncio
-async def test_duplicate_phone_conflict_legacy_column(client, async_session):
+async def test_duplicate_phone_conflict_legacy_column(client, async_session, mock_clerk_auth):
     """Test that duplicate phone numbers in shops.phone_number are detected."""
     # Manually create shop with phone_number in legacy column only
     shop = Shop(
@@ -221,32 +252,35 @@ async def test_duplicate_phone_conflict_legacy_column(client, async_session):
             "name": "New Shop",
             "phone_number": "+15551111111",
             "owner_user_id": "user_new"
-        }
+        },
+        headers=_bearer_headers("user_new"),
     )
     assert response.status_code == 409
     assert "already registered" in response.json()["detail"].lower()
 
 
 @pytest.mark.asyncio
-async def test_create_shop_invalid_name(client, async_session):
+async def test_create_shop_invalid_name(client, async_session, mock_clerk_auth):
     """Test validation for invalid shop names."""
     # Empty name
     response1 = await client.post(
         "/shops",
-        json={"name": "", "owner_user_id": "user_1"}
+        json={"name": "", "owner_user_id": "user_1"},
+        headers=_bearer_headers("user_1"),
     )
     assert response1.status_code == 422
     
     # Whitespace only
     response2 = await client.post(
         "/shops",
-        json={"name": "   ", "owner_user_id": "user_2"}
+        json={"name": "   ", "owner_user_id": "user_2"},
+        headers=_bearer_headers("user_2"),
     )
     assert response2.status_code == 422
 
 
 @pytest.mark.asyncio
-async def test_create_shop_invalid_phone(client, async_session):
+async def test_create_shop_invalid_phone(client, async_session, mock_clerk_auth):
     """Test validation for invalid phone numbers."""
     # Invalid format
     response = await client.post(
@@ -255,25 +289,58 @@ async def test_create_shop_invalid_phone(client, async_session):
             "name": "Test Shop",
             "phone_number": "not-a-phone",
             "owner_user_id": "user_1"
-        }
+        },
+        headers=_bearer_headers("user_1"),
     )
     assert response.status_code == 422
 
 
 @pytest.mark.asyncio
-async def test_create_shop_missing_owner_user_id(client, async_session):
-    """Test that owner_user_id is required."""
+async def test_create_shop_requires_auth(client, async_session):
+    """Test that creating a shop requires Clerk Bearer authentication."""
     response = await client.post(
         "/shops",
-        json={"name": "Test Shop"}
+        json={"name": "Unauthenticated Shop"},
     )
-    assert response.status_code == 422
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_create_shop_defaults_owner_to_authenticated_user(client, async_session, mock_clerk_auth):
+    """Omitting owner_user_id derives ownership from the verified JWT subject."""
+    response = await client.post(
+        "/shops",
+        json={"name": "JWT Derived Salon"},
+        headers=_bearer_headers("jwt_owner_1"),
+    )
+    assert response.status_code == 201
+    shop_id = response.json()["id"]
+
+    member = await async_session.scalar(
+        select(ShopMember).where(
+            ShopMember.shop_id == shop_id,
+            ShopMember.user_id == "jwt_owner_1",
+        )
+    )
+    assert member is not None
+    assert member.role == ShopMemberRole.OWNER.value
+
+
+@pytest.mark.asyncio
+async def test_create_shop_rejects_mismatched_owner_user_id(client, async_session, mock_clerk_auth):
+    """Supplying an owner_user_id that differs from the JWT user fails with 403."""
+    response = await client.post(
+        "/shops",
+        json={"name": "Spoofed Owner Salon", "owner_user_id": "someone_else"},
+        headers=_bearer_headers("jwt_owner_2"),
+    )
+    assert response.status_code == 403
 
 
 # === GET /shops/{slug} Tests ===
 
 @pytest.mark.asyncio
-async def test_get_shop_by_slug_success(client, async_session):
+async def test_get_shop_by_slug_success(client, async_session, mock_clerk_auth):
     """Test retrieving a shop by slug."""
     # Create shop via API
     create_response = await client.post(
@@ -285,7 +352,8 @@ async def test_get_shop_by_slug_success(client, async_session):
             "address": "456 Oak Ave",
             "category": "Hair Salon",
             "owner_user_id": "user_finder"
-        }
+        },
+        headers=_bearer_headers("user_finder"),
     )
     assert create_response.status_code == 201
     shop_data = create_response.json()
@@ -313,12 +381,13 @@ async def test_get_shop_by_slug_not_found(client, async_session):
 
 
 @pytest.mark.asyncio
-async def test_get_shop_by_slug_case_sensitive(client, async_session):
+async def test_get_shop_by_slug_case_sensitive(client, async_session, mock_clerk_auth):
     """Test that slug lookup is case-sensitive (slugs are lowercase)."""
     # Create shop
     create_response = await client.post(
         "/shops",
-        json={"name": "Case Test", "owner_user_id": "user_case"}
+        json={"name": "Case Test", "owner_user_id": "user_case"},
+        headers=_bearer_headers("user_case"),
     )
     assert create_response.status_code == 201
     
@@ -330,7 +399,7 @@ async def test_get_shop_by_slug_case_sensitive(client, async_session):
 # === Integration Tests ===
 
 @pytest.mark.asyncio
-async def test_full_onboarding_workflow(client, async_session):
+async def test_full_onboarding_workflow(client, async_session, mock_clerk_auth):
     """Test complete onboarding workflow: create shop -> verify records -> retrieve by slug."""
     # Step 1: Create shop
     create_response = await client.post(
@@ -342,7 +411,8 @@ async def test_full_onboarding_workflow(client, async_session):
             "address": "789 Pine St",
             "category": "Beauty",
             "owner_user_id": "user_workflow"
-        }
+        },
+        headers=_bearer_headers("user_workflow"),
     )
     assert create_response.status_code == 201
     shop_data = create_response.json()
@@ -384,19 +454,21 @@ async def test_full_onboarding_workflow(client, async_session):
 
 
 @pytest.mark.asyncio
-async def test_multiple_shops_same_owner(client, async_session):
+async def test_multiple_shops_same_owner(client, async_session, mock_clerk_auth):
     """Test that one user can own multiple shops."""
     # Create first shop
     response1 = await client.post(
         "/shops",
-        json={"name": "Shop One", "owner_user_id": "multi_owner"}
+        json={"name": "Shop One", "owner_user_id": "multi_owner"},
+        headers=_bearer_headers("multi_owner"),
     )
     assert response1.status_code == 201
     
     # Create second shop with same owner
     response2 = await client.post(
         "/shops",
-        json={"name": "Shop Two", "owner_user_id": "multi_owner"}
+        json={"name": "Shop Two", "owner_user_id": "multi_owner"},
+        headers=_bearer_headers("multi_owner"),
     )
     assert response2.status_code == 201
     

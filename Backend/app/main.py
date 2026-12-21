@@ -1,13 +1,14 @@
 import json
 import logging
 import re
+import time as time_module
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import List
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, status, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, status, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, delete, func, or_, select, text
@@ -68,7 +69,7 @@ from .seed import seed_initial_data
 from .routes_scoped import router as scoped_router  # Phase 4: URL-based shop routing
 from .router_gpt import router as router_gpt_router  # Phase 5: RouterGPT discovery layer
 from .onboarding import router as onboarding_router  # Phase 6: Global onboarding endpoints
-from .rate_limiter import RateLimitHeadersMiddleware  # Phase 5: Rate limiting
+from .rate_limiter import RateLimiter, RateLimitHeadersMiddleware  # Phase 5: Rate limiting
 from .auth import get_current_user_id, require_owner_or_manager
 
 
@@ -277,23 +278,12 @@ class OwnerScheduleResponse(BaseModel):
     time_off: list[OwnerScheduleTimeOff]
 
 
-class OwnerTimeOffEntry(BaseModel):
-    start_time: str
-    end_time: str
-    date: str
-    reason: str | None = None
-
-
 class OwnerRescheduleRequest(BaseModel):
     booking_id: uuid.UUID
     stylist_id: int
     date: str
     start_time: str
     tz_offset_minutes: int = 0
-
-
-class OwnerCancelRequest(BaseModel):
-    booking_id: uuid.UUID
 
 
 class PromoCreateRequest(BaseModel):
@@ -410,11 +400,6 @@ def to_utc_from_local_zone(local_date: date, local_time: time) -> datetime:
 def to_local_time_str(dt: datetime, tz_offset_minutes: int) -> str:
     tz = timezone(timedelta(minutes=tz_offset_minutes))
     return dt.astimezone(tz).strftime("%H:%M")
-
-
-def to_local_date_str(dt: datetime, tz_offset_minutes: int) -> str:
-    tz = timezone(timedelta(minutes=tz_offset_minutes))
-    return dt.astimezone(tz).strftime("%Y-%m-%d")
 
 
 async def get_service_preference(
@@ -1271,20 +1256,86 @@ async def healthcheck():
     return {"ok": True}
 
 
+_STYLE_UPLOAD_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
+_STYLE_UPLOAD_READ_CHUNK_SIZE = 64 * 1024  # 64 KB
+_STYLE_UPLOAD_RATE_LIMIT = 15  # Max uploads per window per IP
+_STYLE_UPLOAD_RATE_WINDOW_SECONDS = 60
+_STYLE_UPLOAD_ALLOWED_TYPES = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
+_style_upload_rate_limiter = RateLimiter()
+
+
+def reset_style_upload_rate_limiter() -> None:
+    """Clear in-memory style-image upload rate-limit buckets (for unit tests)."""
+    _style_upload_rate_limiter.requests.clear()
+
+
+def _detect_image_type(data: bytes) -> str | None:
+    """Detect image MIME type strictly from file header magic bytes."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 @app.post("/uploads/style-image")
-async def upload_style_image(file: UploadFile = File(...)):
+async def upload_style_image(request: Request, file: UploadFile = File(...)):
+    is_allowed, metadata = _style_upload_rate_limiter.check_rate_limit(
+        request=request,
+        max_requests=_STYLE_UPLOAD_RATE_LIMIT,
+        window_seconds=_STYLE_UPLOAD_RATE_WINDOW_SECONDS,
+        endpoint="/uploads/style-image",
+    )
+    if not is_allowed:
+        retry_after = max(1, metadata["reset_time"] - int(time_module.time()))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many image upload requests. Please try again shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    if file.content_type not in _STYLE_UPLOAD_ALLOWED_TYPES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported image type")
+
+    chunks = bytearray()
+    total_bytes = 0
+    while True:
+        chunk = await file.read(_STYLE_UPLOAD_READ_CHUNK_SIZE)
+        if not chunk:
+            break
+        total_bytes += len(chunk)
+        if total_bytes > _STYLE_UPLOAD_MAX_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="File too large (max 5 MB)",
+            )
+        chunks.extend(chunk)
+
+    content = bytes(chunks)
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty")
+
+    detected_type = _detect_image_type(content)
+    if detected_type is None or detected_type != file.content_type:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image file signature",
+        )
+
     if not settings.cloudinary_cloud_name or not settings.cloudinary_upload_preset:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME and CLOUDINARY_UPLOAD_PRESET.",
         )
-    if file.content_type not in {"image/jpeg", "image/png", "image/webp"}:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported image type")
-
-    content = await file.read()
-    max_size = 5 * 1024 * 1024
-    if len(content) > max_size:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File too large")
 
     upload_url = (
         f"https://api.cloudinary.com/v1_1/{settings.cloudinary_cloud_name}/image/upload"
@@ -1294,7 +1345,8 @@ async def upload_style_image(file: UploadFile = File(...)):
     }
     if settings.cloudinary_api_key:
         data["api_key"] = settings.cloudinary_api_key
-    files = {"file": (file.filename, content, file.content_type)}
+    safe_ext = _STYLE_UPLOAD_ALLOWED_TYPES[detected_type]
+    files = {"file": (f"style-upload{safe_ext}", content, detected_type)}
     async with httpx.AsyncClient(timeout=20.0) as client:
         response = await client.post(upload_url, data=data, files=files)
     if response.status_code >= 400:
@@ -2537,7 +2589,9 @@ async def owner_chat_endpoint(
                 if params.get("tz_offset_minutes") is not None
                 else get_local_tz_offset_minutes()
             )
-            schedule = await owner_schedule(date=date_str, tz_offset_minutes=tz_offset, session=session)  # type: ignore[arg-type]
+            schedule = await _get_owner_schedule_internal(
+                date=date_str, tz_offset_minutes=tz_offset, session=session, ctx=ctx
+            )
             data = {"schedule": schedule.model_dump()}
             stylist = await resolve_stylist()
             time_off_only = bool(params.get("time_off_only"))
@@ -2639,7 +2693,7 @@ async def owner_chat_endpoint(
                 active=parse_bool(params.get("active"), True),
                 priority=int(params.get("priority", 0) or 0),
             )
-            promo_response = await create_promo(payload, session)
+            promo_response = await _create_promo_internal(payload, session, ctx)
             data = {"promos": [promo.model_dump() for promo in await list_promos(session, ctx.shop_id)]}
             reply_override = f"Promotion created: {promo_response.type.value}."
 
@@ -2683,7 +2737,7 @@ async def owner_chat_endpoint(
                 update_fields["priority"] = params.get("priority")
 
             payload = PromoUpdateRequest(**update_fields)
-            promo_response = await update_promo(int(promo_id), payload, session)
+            promo_response = await _update_promo_internal(int(promo_id), payload, session, ctx)
             data = {"promos": [promo.model_dump() for promo in await list_promos(session, ctx.shop_id)]}
             reply_override = f"Promotion updated: {promo_response.type.value}."
 
@@ -2696,7 +2750,7 @@ async def owner_chat_endpoint(
                     promo_id = promo_match.id
             if not promo_id:
                 return OwnerChatResponse(reply="Which promotion should I disable? Share the promo ID.", action=None)
-            await delete_promo(int(promo_id), session)
+            await _delete_promo_internal(int(promo_id), session, ctx)
             data = {"promos": [promo.model_dump() for promo in await list_promos(session, ctx.shop_id)]}
             reply_override = "Promotion disabled."
 
@@ -2717,7 +2771,9 @@ async def owner_chat_endpoint(
             to_stylist = await fetch_stylist_by_name(session, to_stylist_name)
             if not from_stylist or not to_stylist:
                 return OwnerChatResponse(reply="I couldn't find one of the stylists.", action=None)
-            schedule = await owner_schedule(date=date_str, tz_offset_minutes=tz_offset, session=session)  # type: ignore[arg-type]
+            schedule = await _get_owner_schedule_internal(
+                date=date_str, tz_offset_minutes=tz_offset, session=session, ctx=ctx
+            )
             target_booking = None
             for b in schedule.bookings:
                 if b.stylist_id == from_stylist.id and b.start_time.startswith(from_time.strftime("%H:%M")):
@@ -2728,7 +2784,7 @@ async def owner_chat_endpoint(
                     reply=f"I couldn't find a booking for {from_stylist.name} at {from_time.strftime('%-I:%M %p')} on {date_str}.",
                     action=None,
                 )
-            await owner_reschedule_booking(
+            await _reschedule_owner_booking_internal(
                 OwnerRescheduleRequest(
                     booking_id=target_booking.id,
                     stylist_id=to_stylist.id,
@@ -2737,9 +2793,12 @@ async def owner_chat_endpoint(
                     tz_offset_minutes=tz_offset,
                 ),
                 session,
+                ctx,
             )
             # Return updated schedule
-            updated = await owner_schedule(date=date_str, tz_offset_minutes=tz_offset, session=session)  # type: ignore[arg-type]
+            updated = await _get_owner_schedule_internal(
+                date=date_str, tz_offset_minutes=tz_offset, session=session, ctx=ctx
+            )
             data = {"schedule": updated.model_dump()}
             reply_override = f"Moved {from_stylist.name}'s booking from {from_time.strftime('%-I:%M %p')} to {to_stylist.name} at {to_time.strftime('%-I:%M %p')}."
 
@@ -2961,11 +3020,12 @@ async def owner_chat_endpoint(
                 if params.get("tz_offset_minutes") is not None
                 else get_local_tz_offset_minutes()
             )
-            schedule = await owner_schedule(
+            schedule = await _get_owner_schedule_internal(
                 date=date_str or datetime.now().date().isoformat(),
                 tz_offset_minutes=tz_offset,
                 session=session,
-            )  # type: ignore[arg-type]
+                ctx=ctx,
+            )
             data = {
                 "stylists": await list_stylists_with_details(session, ctx.shop_id),
                 "schedule": schedule.model_dump(),
@@ -3022,11 +3082,12 @@ async def owner_chat_endpoint(
                         logger.info(f"[REMOVE_TIME_OFF] Successfully removed {len(blocks)} blocks")
                         
                         # Refresh schedule
-                        schedule = await owner_schedule(
+                        schedule = await _get_owner_schedule_internal(
                             date=date_str,
                             tz_offset_minutes=tz_offset,
                             session=session,
-                        )  # type: ignore[arg-type]
+                            ctx=ctx,
+                        )
                         data = {
                             "stylists": await list_stylists_with_details(session, ctx.shop_id),
                             "schedule": schedule.model_dump(),
@@ -3059,11 +3120,12 @@ async def owner_chat_endpoint(
                 if params.get("tz_offset_minutes") is not None
                 else get_local_tz_offset_minutes()
             )
-            schedule = await owner_schedule(
+            schedule = await _get_owner_schedule_internal(
                 date=date_str or datetime.now().date().isoformat(),
                 tz_offset_minutes=tz_offset,
                 session=session,
-            )  # type: ignore[arg-type]
+                ctx=ctx,
+            )
             data = {
                 "stylists": await list_stylists_with_details(session, ctx.shop_id),
                 "schedule": schedule.model_dump(),
@@ -3169,187 +3231,8 @@ async def owner_chat_endpoint(
     return OwnerChatResponse(reply=final_reply, action=ai_response.action, data=data)
 
 
-# ────────────────────────────────────────────────────────────────
-# Owner Call Summaries - Internal feature for voice call tracking
-# ────────────────────────────────────────────────────────────────
-
-
-class CallSummaryResponse(BaseModel):
-    """Response model for call summaries."""
-    id: str
-    call_sid: str
-    customer_name: str | None
-    customer_phone: str
-    service: str | None
-    stylist: str | None
-    appointment_date: str | None
-    appointment_time: str | None
-    booking_status: str
-    key_notes: str | None
-    created_at: str
-
-    class Config:
-        from_attributes = True
-
-
-@app.get("/owner/call-summaries", response_model=list[CallSummaryResponse])
-async def get_call_summaries(
-    limit: int = 20,
-    session: AsyncSession = Depends(get_session)
-):
-    """
-    Get recent call summaries for the owner dashboard.
-    Returns the last N summaries sorted by newest first.
-    """
-    result = await session.execute(
-        select(CallSummary)
-        .order_by(CallSummary.created_at.desc())
-        .limit(limit)
-    )
-    summaries = result.scalars().all()
-    
-    return [
-        CallSummaryResponse(
-            id=str(s.id),
-            call_sid=s.call_sid,
-            customer_name=s.customer_name,
-            customer_phone=s.customer_phone,
-            service=s.service,
-            stylist=s.stylist,
-            appointment_date=s.appointment_date,
-            appointment_time=s.appointment_time,
-            booking_status=s.booking_status.value if s.booking_status else "not_confirmed",
-            key_notes=s.key_notes,
-            created_at=s.created_at.isoformat() if s.created_at else "",
-        )
-        for s in summaries
-    ]
-
-
-# ────────────────────────────────────────────────────────────────
-# Vector Search Endpoints - Semantic search over call transcripts
-# ────────────────────────────────────────────────────────────────
-
-class VectorSearchRequest(BaseModel):
-    """Enhanced semantic search request with comprehensive filters."""
-    query: str = Field(..., min_length=3, max_length=500, description="Natural language search query")
-    limit: int = Field(default=10, ge=1, le=50, description="Maximum results to return")
-    source_types: list[str] | None = Field(default=None, description="Filter by source types: call_transcript, call_summary, booking_note")
-    customer_id: int | None = Field(default=None, description="Filter by customer ID")
-    stylist_id: int | None = Field(default=None, description="Filter by stylist ID")
-    min_similarity: float = Field(default=0.3, ge=0.0, le=1.0, description="Minimum similarity threshold")
-    date_from: str | None = Field(default=None, description="Start date filter (YYYY-MM-DD)")
-    date_to: str | None = Field(default=None, description="End date filter (YYYY-MM-DD)")
-
-
-class VectorSearchResult(BaseModel):
-    """Search result with full metadata for citations."""
-    id: str
-    source_type: str
-    source_id: str
-    booking_id: str | None = None
-    call_id: str | None = None
-    chunk_index: int
-    content: str
-    customer_id: int | None
-    stylist_id: int | None
-    created_at: str
-    similarity: float
-
-
-class VectorSearchResponse(BaseModel):
-    results: list[VectorSearchResult]
-    query: str
-    total: int
-
-
-@app.post("/owner/search", response_model=VectorSearchResponse)
-async def semantic_search_calls(
-    payload: VectorSearchRequest,
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    """
-    Semantic search over call transcripts, summaries, and booking notes.
-    Uses pgvector for similarity search with OpenAI embeddings.
-    
-    Supports filters:
-    - source_types: call_transcript, call_summary, booking_note
-    - date_from/date_to: Date range (YYYY-MM-DD)
-    - customer_id: Filter by customer
-    - stylist_id: Filter by stylist
-    - min_similarity: Minimum relevance threshold (0.0-1.0)
-    
-    Returns chunks with full metadata for citation purposes.
-    """
-    from .rag import search_chunks_with_filters
-    from .vector_search import SourceType
-    from datetime import datetime
-    
-    shop = await get_default_shop(session)
-    
-    # Convert source_types strings to enum if provided
-    source_type_enums = None
-    if payload.source_types:
-        try:
-            source_type_enums = [SourceType(st) for st in payload.source_types]
-        except ValueError:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid source_type. Must be one of: {[e.value for e in SourceType]}"
-            )
-    
-    # Parse date filters
-    date_from = None
-    date_to = None
-    try:
-        if payload.date_from:
-            date_from = datetime.strptime(payload.date_from, "%Y-%m-%d").date()
-        if payload.date_to:
-            date_to = datetime.strptime(payload.date_to, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
-    
-    try:
-        results = await search_chunks_with_filters(
-            session=session,
-            shop_id=ctx.shop_id,
-            query=payload.query,
-            limit=payload.limit,
-            source_types=source_type_enums,
-            customer_id=payload.customer_id,
-            stylist_id=payload.stylist_id,
-            min_similarity=payload.min_similarity,
-            date_from=date_from,
-            date_to=date_to,
-        )
-        
-        return VectorSearchResponse(
-            results=[
-                VectorSearchResult(
-                    id=str(r.id),
-                    source_type=r.source_type,
-                    source_id=str(r.source_id) if r.source_id else "",
-                    booking_id=str(r.booking_id) if r.booking_id else None,
-                    call_id=str(r.call_id) if r.call_id else None,
-                    chunk_index=r.chunk_index,
-                    content=r.content,
-                    customer_id=r.customer_id,
-                    stylist_id=r.stylist_id,
-                    created_at=r.created_at.isoformat() if r.created_at else "",
-                    similarity=round(r.similarity, 4),
-                )
-                for r in results
-            ],
-            query=payload.query,
-            total=len(results),
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    except Exception as e:
-        logger.exception(f"Vector search error: {e}")
-        raise HTTPException(status_code=500, detail="Search failed")
-
+# Legacy unauthenticated /owner/call-summaries and /owner/search removed;
+# use /s/{slug}/owner/call-summaries and /s/{slug}/owner/search instead.
 
 # ────────────────────────────────────────────────────────────────
 # RAG Endpoint - Grounded answers with citations
@@ -3391,7 +3274,7 @@ class AskResponse(BaseModel):
     chunks_above_threshold: int
 
 
-@app.post("/owner/ask", response_model=AskResponse)
+@app.post("/owner/ask", response_model=AskResponse, deprecated=True)
 async def ask_with_rag(
     payload: AskRequest,
     session: AsyncSession = Depends(get_session),
@@ -3538,7 +3421,7 @@ class EnhancedAskResponse(BaseModel):
     latency_ms: dict[str, float] = Field(default_factory=dict)
 
 
-@app.post("/owner/ask/enhanced", response_model=EnhancedAskResponse)
+@app.post("/owner/ask/enhanced", response_model=EnhancedAskResponse, deprecated=True)
 async def enhanced_ask_with_rag(
     payload: EnhancedAskRequest,
     session: AsyncSession = Depends(get_session),
@@ -3645,150 +3528,11 @@ async def enhanced_ask_with_rag(
         raise HTTPException(status_code=500, detail="Failed to generate answer")
 
 
-# ────────────────────────────────────────────────────────────────
-# RAG Metrics Endpoint
-# ────────────────────────────────────────────────────────────────
-
-class RAGMetricsResponse(BaseModel):
-    """Aggregated RAG metrics for observability."""
-    total_requests: int
-    period_hours: int
-    evidence_rate: float | None = None
-    cache_hit_rate: float | None = None
-    avg_chunks_retrieved: float | None = None
-    avg_total_latency_ms: float | None = None
-    avg_retrieval_latency_ms: float | None = None
-    avg_llm_latency_ms: float | None = None
-    top_query_patterns: list[dict] = Field(default_factory=list)
-
-
-@app.get("/owner/rag-metrics", response_model=RAGMetricsResponse)
-async def get_rag_metrics(
-    hours: int = 24,
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    """
-    Get aggregated RAG metrics for observability.
-    
-    Returns:
-    - evidence_rate: % of questions with sufficient evidence
-    - cache_hit_rate: % of requests served from cache
-    - avg_chunks_retrieved: Average chunks above threshold
-    - latency breakdown: retrieval, LLM, total
-    - top_query_patterns: Most common question patterns
-    """
-    from .rag_enhanced import get_metrics_summary
-    
-    shop = await get_default_shop(session)
-    summary = get_metrics_summary(shop_id=ctx.shop_id, hours=hours)
-    
-    return RAGMetricsResponse(**summary)
-
-
-# ────────────────────────────────────────────────────────────────
-# Suggested Prompts Endpoint
-# ────────────────────────────────────────────────────────────────
-
-class SuggestedPromptsResponse(BaseModel):
-    prompts: list[str]
-
-
-@app.get("/owner/suggested-prompts", response_model=SuggestedPromptsResponse)
-async def get_suggested_prompts():
-    """
-    Get suggested prompts for the Owner Ask UI.
-    These are curated questions that work well with the RAG system.
-    """
-    prompts = [
-        "Summarize today's calls",
-        "Any no-show patterns this week?",
-        "What services are customers asking about?",
-        "Any complaints about wait times?",
-        "Which stylist got the most bookings?",
-        "Did anyone ask about pricing?",
-        "Show me customer feedback from this week",
-        "Any requests for specific services?",
-    ]
-    return SuggestedPromptsResponse(prompts=prompts)
-
-
-class IngestCallRequest(BaseModel):
-    call_id: str = Field(..., description="Call summary UUID to ingest")
-
-
-class IngestResponse(BaseModel):
-    success: bool
-    chunks_ingested: int
-    message: str
-
-
-@app.post("/owner/ingest-call", response_model=IngestResponse)
-async def ingest_call_to_vector_store(
-    payload: IngestCallRequest,
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    """
-    Manually trigger ingestion of a call summary's transcript into the vector store.
-    Useful for backfilling existing call summaries.
-    """
-    from .vector_search import ingest_call_transcript, ingest_call_summary
-    
-    shop = await get_default_shop(session)
-    
-    try:
-        call_uuid = uuid.UUID(payload.call_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid call_id format")
-    
-    # Fetch the call summary
-    result = await session.execute(
-        select(CallSummary).where(CallSummary.id == call_uuid)
-    )
-    call_summary = result.scalar_one_or_none()
-    
-    if not call_summary:
-        raise HTTPException(status_code=404, detail="Call summary not found")
-    
-    chunks_ingested = 0
-    
-    try:
-        # Ingest transcript if available
-        if call_summary.transcript and len(call_summary.transcript.strip()) >= 50:
-            chunks_ingested += await ingest_call_transcript(
-                session=session,
-                shop_id=ctx.shop_id,
-                call_id=call_summary.id,
-                transcript=call_summary.transcript,
-            )
-        
-        # Ingest key notes if available
-        if call_summary.key_notes:
-            chunks_ingested += await ingest_call_summary(
-                session=session,
-                shop_id=ctx.shop_id,
-                call_id=call_summary.id,
-                summary_text=call_summary.key_notes,
-            )
-        
-        return IngestResponse(
-            success=True,
-            chunks_ingested=chunks_ingested,
-            message=f"Successfully ingested {chunks_ingested} chunks from call {payload.call_id}",
-        )
-    except Exception as e:
-        logger.exception(f"Ingestion error: {e}")
-        raise HTTPException(status_code=500, detail=f"Ingestion failed: {str(e)}")
-
-
-@app.post("/owner/promos", response_model=PromoResponse)
-async def create_promo(
+async def _create_promo_internal(
     payload: PromoCreateRequest,
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    shop = await get_default_shop(session)
+    session: AsyncSession,
+    ctx: ShopContext,
+) -> PromoResponse:
     if payload.shop_id and payload.shop_id != ctx.shop_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid shop")
 
@@ -3848,23 +3592,12 @@ async def create_promo(
     return promo_to_response(promo)
 
 
-@app.get("/owner/promos", response_model=list[PromoResponse])
-async def list_owner_promos(
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    shop = await get_default_shop(session)
-    return await list_promos(session, ctx.shop_id)
-
-
-@app.patch("/owner/promos/{promo_id}", response_model=PromoResponse)
-async def update_promo(
+async def _update_promo_internal(
     promo_id: int,
     payload: PromoUpdateRequest,
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    shop = await get_default_shop(session)
+    session: AsyncSession,
+    ctx: ShopContext,
+) -> PromoResponse:
     result = await session.execute(select(Promo).where(Promo.id == promo_id, Promo.shop_id == ctx.shop_id))
     promo = result.scalar_one_or_none()
     if not promo:
@@ -3947,23 +3680,22 @@ async def update_promo(
     return promo_to_response(promo)
 
 
-@app.delete("/owner/promos/{promo_id}")
-async def delete_promo(
+async def _delete_promo_internal(
     promo_id: int,
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    shop = await get_default_shop(session)
+    session: AsyncSession,
+    ctx: ShopContext,
+) -> dict[str, bool]:
     result = await session.execute(select(Promo).where(Promo.id == promo_id, Promo.shop_id == ctx.shop_id))
     promo = result.scalar_one_or_none()
     if not promo:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Promo not found")
-    
-    # Delete related impressions first
+
     await session.execute(
-        delete(PromoImpression).where(PromoImpression.promo_id == promo_id)
+        delete(PromoImpression).where(
+            PromoImpression.promo_id == promo_id,
+            PromoImpression.shop_id == ctx.shop_id,
+        )
     )
-    # Hard delete the promo
     await session.delete(promo)
     await session.commit()
     return {"ok": True}
@@ -4163,19 +3895,18 @@ async def eligible_promo(
     )
 
 
-@app.get("/owner/schedule")
-async def owner_schedule(
+async def _get_owner_schedule_internal(
     date: str,
-    tz_offset_minutes: int = 0,
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
+    tz_offset_minutes: int,
+    session: AsyncSession,
+    ctx: ShopContext,
+) -> OwnerScheduleResponse:
+    """Internal helper used by the deprecated legacy /owner/chat endpoint."""
     try:
         local_date = datetime.strptime(date, "%Y-%m-%d").date()
     except ValueError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format")
 
-    shop = await get_default_shop(session)
     stylists = await list_stylists_with_details(session, ctx.shop_id)
 
     day_start = to_utc_from_local(local_date, time(0, 0), tz_offset_minutes)
@@ -4186,6 +3917,7 @@ async def owner_schedule(
         .join(Service, Service.id == Booking.service_id)
         .join(Stylist, Stylist.id == Booking.stylist_id)
         .where(
+            Booking.shop_id == ctx.shop_id,
             Booking.start_at_utc < day_end,
             Booking.end_at_utc > day_start,
             Booking.status.in_([BookingStatus.HOLD, BookingStatus.CONFIRMED]),
@@ -4197,7 +3929,7 @@ async def owner_schedule(
         secondary_service_name = None
         if booking.secondary_service_id:
             secondary_result = await session.execute(
-                select(Service).where(Service.id == booking.secondary_service_id, Service.shop_id == booking.shop_id)
+                select(Service).where(Service.id == booking.secondary_service_id, Service.shop_id == ctx.shop_id)
             )
             secondary_service = secondary_result.scalar_one_or_none()
             if secondary_service:
@@ -4222,6 +3954,7 @@ async def owner_schedule(
         select(TimeOffBlock, Stylist)
         .join(Stylist, Stylist.id == TimeOffBlock.stylist_id)
         .where(
+            Stylist.shop_id == ctx.shop_id,
             TimeOffBlock.start_at_utc < day_end,
             TimeOffBlock.end_at_utc > day_start,
         )
@@ -4248,45 +3981,21 @@ async def owner_schedule(
     )
 
 
-@app.get("/owner/stylists/{stylist_id}/time_off", response_model=list[OwnerTimeOffEntry])
-async def owner_time_off_for_stylist(
-    stylist_id: int,
-    tz_offset_minutes: int = 0,
-    session: AsyncSession = Depends(get_session),
-):
-    stylist = await fetch_stylist(session, stylist_id)
+async def _reschedule_owner_booking_internal(
+    payload: OwnerRescheduleRequest,
+    session: AsyncSession,
+    ctx: ShopContext,
+) -> dict[str, bool]:
+    """Internal helper used by the deprecated legacy /owner/chat endpoint."""
     result = await session.execute(
-        select(TimeOffBlock)
-        .where(TimeOffBlock.stylist_id == stylist.id)
-        .order_by(TimeOffBlock.start_at_utc)
+        select(Booking).where(Booking.id == payload.booking_id, Booking.shop_id == ctx.shop_id)
     )
-    entries = []
-    for block in result.scalars().all():
-        local_start = to_local_time_str(block.start_at_utc, tz_offset_minutes)
-        local_end = to_local_time_str(block.end_at_utc, tz_offset_minutes)
-        local_date = to_local_date_str(block.start_at_utc, tz_offset_minutes)
-        entries.append(
-            OwnerTimeOffEntry(
-                start_time=local_start,
-                end_time=local_end,
-                date=local_date,
-                reason=block.reason,
-            )
-        )
-    return entries
-
-
-@app.post("/owner/bookings/reschedule")
-async def owner_reschedule_booking(
-    payload: OwnerRescheduleRequest, session: AsyncSession = Depends(get_session)
-):
-    result = await session.execute(select(Booking).where(Booking.id == payload.booking_id))
     booking = result.scalar_one_or_none()
     if not booking:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
 
-    service = await fetch_service(session, booking.service_id)
-    stylist = await fetch_stylist(session, payload.stylist_id)
+    service = await fetch_service(session, booking.service_id, ctx.shop_id)
+    stylist = await fetch_stylist(session, payload.stylist_id, ctx.shop_id)
 
     try:
         local_date = datetime.strptime(payload.date, "%Y-%m-%d").date()
@@ -4326,19 +4035,6 @@ async def owner_reschedule_booking(
     booking.stylist_id = stylist.id
     booking.start_at_utc = start_at_utc
     booking.end_at_utc = end_at_utc
-    await session.commit()
-    return {"ok": True}
-
-
-@app.post("/owner/bookings/cancel")
-async def owner_cancel_booking(
-    payload: OwnerCancelRequest, session: AsyncSession = Depends(get_session)
-):
-    result = await session.execute(select(Booking).where(Booking.id == payload.booking_id))
-    booking = result.scalar_one_or_none()
-    if not booking:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
-    await session.delete(booking)
     await session.commit()
     return {"ok": True}
 
@@ -5762,401 +5458,3 @@ async def review_time_off_request(
         "status": time_off.status.value,
         "message": f"Time-off request {'approved' if req.action == 'approve' else 'rejected'}",
     }
-
-
-# ────────────────────────────────────────────────────────────────
-# Owner Analytics Endpoints
-# ────────────────────────────────────────────────────────────────
-
-class ServiceAnalytics(BaseModel):
-    service_id: int
-    service_name: str
-    bookings: int
-    completed: int
-    no_shows: int
-    no_show_rate: float
-    estimated_revenue_cents: int
-
-
-class StylistAnalytics(BaseModel):
-    stylist_id: int
-    stylist_name: str
-    bookings: int
-    completed: int
-    no_shows: int
-    acknowledgement_rate: float
-
-
-class TimeOfDayDistribution(BaseModel):
-    morning: int  # 6am-12pm
-    afternoon: int  # 12pm-5pm
-    evening: int  # 5pm-9pm
-
-
-class AnalyticsSummary(BaseModel):
-    range_days: int
-    start_date: str
-    end_date: str
-    bookings_total: int
-    completed_count: int
-    no_show_count: int
-    cancellation_count: int
-    no_show_rate: float
-    estimated_revenue_cents: int
-    by_service: list[ServiceAnalytics]
-    by_stylist: list[StylistAnalytics]
-    time_distribution: TimeOfDayDistribution
-    # Comparison vs previous period
-    prev_bookings_total: int
-    bookings_delta: float
-    prev_no_show_rate: float
-    no_show_rate_delta: float
-
-
-@app.get("/owner/analytics/summary", response_model=AnalyticsSummary)
-async def get_analytics_summary(
-    range: str = "7d",
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    """Get analytics summary for the specified time range."""
-    tz = ZoneInfo(settings.chat_timezone)
-    now = datetime.now(tz)
-    
-    # Parse range
-    if range == "30d":
-        days = 30
-    else:
-        days = 7
-    
-    end_date = now.date()
-    start_date = end_date - timedelta(days=days)
-    prev_start_date = start_date - timedelta(days=days)
-    prev_end_date = start_date - timedelta(days=1)
-    
-    # Convert to UTC for queries
-    start_utc = datetime.combine(start_date, time.min, tzinfo=tz).astimezone(timezone.utc)
-    end_utc = datetime.combine(end_date, time.max, tzinfo=tz).astimezone(timezone.utc)
-    prev_start_utc = datetime.combine(prev_start_date, time.min, tzinfo=tz).astimezone(timezone.utc)
-    prev_end_utc = datetime.combine(prev_end_date, time.max, tzinfo=tz).astimezone(timezone.utc)
-    
-    # Get current period bookings
-    result = await session.execute(
-        select(Booking).where(
-            and_(
-                Booking.start_at_utc >= start_utc,
-                Booking.start_at_utc <= end_utc,
-                Booking.status == BookingStatus.CONFIRMED,
-            )
-        )
-    )
-    bookings = result.scalars().all()
-    
-    # Get previous period bookings
-    prev_result = await session.execute(
-        select(Booking).where(
-            and_(
-                Booking.start_at_utc >= prev_start_utc,
-                Booking.start_at_utc <= prev_end_utc,
-                Booking.status == BookingStatus.CONFIRMED,
-            )
-        )
-    )
-    prev_bookings = prev_result.scalars().all()
-    
-    # Get services and stylists for names
-    shop = await get_default_shop(session)
-    services_result = await session.execute(select(Service).where(Service.shop_id == ctx.shop_id))
-    services_map = {s.id: s for s in services_result.scalars().all()}
-    
-    stylists_result = await session.execute(select(Stylist).where(Stylist.shop_id == ctx.shop_id))
-    stylists_map = {s.id: s for s in stylists_result.scalars().all()}
-    
-    # Compute metrics
-    bookings_total = len(bookings)
-    completed_count = sum(1 for b in bookings if getattr(b, 'appointment_status', None) == AppointmentStatus.COMPLETED)
-    no_show_count = sum(1 for b in bookings if getattr(b, 'appointment_status', None) == AppointmentStatus.NO_SHOW)
-    # Cancellation: bookings that were deleted (we can only track expired holds)
-    cancellation_count = 0  # We don't track cancellations in current schema
-    
-    no_show_rate = (no_show_count / bookings_total * 100) if bookings_total > 0 else 0
-    
-    # Estimated revenue from completed bookings
-    estimated_revenue_cents = 0
-    for b in bookings:
-        if getattr(b, 'appointment_status', None) == AppointmentStatus.COMPLETED:
-            svc = services_map.get(b.service_id)
-            if svc:
-                estimated_revenue_cents += svc.price_cents
-                if b.secondary_service_id:
-                    sec_svc = services_map.get(b.secondary_service_id)
-                    if sec_svc:
-                        estimated_revenue_cents += sec_svc.price_cents
-                # Subtract discount
-                estimated_revenue_cents -= (b.discount_cents or 0)
-    
-    # By service breakdown
-    service_stats: dict[int, dict] = {}
-    for b in bookings:
-        sid = b.service_id
-        if sid not in service_stats:
-            svc = services_map.get(sid)
-            service_stats[sid] = {
-                "service_id": sid,
-                "service_name": svc.name if svc else f"Service #{sid}",
-                "bookings": 0,
-                "completed": 0,
-                "no_shows": 0,
-                "revenue": 0,
-            }
-        service_stats[sid]["bookings"] += 1
-        if getattr(b, 'appointment_status', None) == AppointmentStatus.COMPLETED:
-            service_stats[sid]["completed"] += 1
-            svc = services_map.get(sid)
-            if svc:
-                service_stats[sid]["revenue"] += svc.price_cents - (b.discount_cents or 0)
-        if getattr(b, 'appointment_status', None) == AppointmentStatus.NO_SHOW:
-            service_stats[sid]["no_shows"] += 1
-    
-    by_service = [
-        ServiceAnalytics(
-            service_id=s["service_id"],
-            service_name=s["service_name"],
-            bookings=s["bookings"],
-            completed=s["completed"],
-            no_shows=s["no_shows"],
-            no_show_rate=(s["no_shows"] / s["bookings"] * 100) if s["bookings"] > 0 else 0,
-            estimated_revenue_cents=s["revenue"],
-        )
-        for s in service_stats.values()
-    ]
-    
-    # By stylist breakdown
-    stylist_stats: dict[int, dict] = {}
-    for b in bookings:
-        sid = b.stylist_id
-        if sid not in stylist_stats:
-            sty = stylists_map.get(sid)
-            stylist_stats[sid] = {
-                "stylist_id": sid,
-                "stylist_name": sty.name if sty else f"Stylist #{sid}",
-                "bookings": 0,
-                "completed": 0,
-                "no_shows": 0,
-                "acknowledged": 0,
-            }
-        stylist_stats[sid]["bookings"] += 1
-        if getattr(b, 'appointment_status', None) == AppointmentStatus.COMPLETED:
-            stylist_stats[sid]["completed"] += 1
-        if getattr(b, 'appointment_status', None) == AppointmentStatus.NO_SHOW:
-            stylist_stats[sid]["no_shows"] += 1
-        if getattr(b, 'acknowledged_at_utc', None) is not None:
-            stylist_stats[sid]["acknowledged"] += 1
-    
-    by_stylist = [
-        StylistAnalytics(
-            stylist_id=s["stylist_id"],
-            stylist_name=s["stylist_name"],
-            bookings=s["bookings"],
-            completed=s["completed"],
-            no_shows=s["no_shows"],
-            acknowledgement_rate=(s["acknowledged"] / s["bookings"] * 100) if s["bookings"] > 0 else 0,
-        )
-        for s in stylist_stats.values()
-    ]
-    
-    # Time of day distribution
-    morning = afternoon = evening = 0
-    for b in bookings:
-        local_time = b.start_at_utc.astimezone(tz)
-        hour = local_time.hour
-        if 6 <= hour < 12:
-            morning += 1
-        elif 12 <= hour < 17:
-            afternoon += 1
-        elif 17 <= hour < 21:
-            evening += 1
-        else:
-            morning += 1  # Early morning goes to morning
-    
-    time_distribution = TimeOfDayDistribution(
-        morning=morning,
-        afternoon=afternoon,
-        evening=evening,
-    )
-    
-    # Previous period comparison
-    prev_bookings_total = len(prev_bookings)
-    prev_no_show_count = sum(1 for b in prev_bookings if getattr(b, 'appointment_status', None) == AppointmentStatus.NO_SHOW)
-    prev_no_show_rate = (prev_no_show_count / prev_bookings_total * 100) if prev_bookings_total > 0 else 0
-    
-    bookings_delta = ((bookings_total - prev_bookings_total) / prev_bookings_total * 100) if prev_bookings_total > 0 else 0
-    no_show_rate_delta = no_show_rate - prev_no_show_rate
-    
-    return AnalyticsSummary(
-        range_days=days,
-        start_date=start_date.isoformat(),
-        end_date=end_date.isoformat(),
-        bookings_total=bookings_total,
-        completed_count=completed_count,
-        no_show_count=no_show_count,
-        cancellation_count=cancellation_count,
-        no_show_rate=round(no_show_rate, 1),
-        estimated_revenue_cents=estimated_revenue_cents,
-        by_service=by_service,
-        by_stylist=by_stylist,
-        time_distribution=time_distribution,
-        prev_bookings_total=prev_bookings_total,
-        bookings_delta=round(bookings_delta, 1),
-        prev_no_show_rate=round(prev_no_show_rate, 1),
-        no_show_rate_delta=round(no_show_rate_delta, 1),
-    )
-
-
-# AI Insights models
-class Anomaly(BaseModel):
-    metric: str
-    direction: str  # "increase" | "decrease"
-    value: str
-    likely_causes: list[str]
-    confidence: str  # "low" | "medium" | "high"
-    
-    @field_validator('value', mode='before')
-    @classmethod
-    def convert_value_to_string(cls, v):
-        """Convert numeric values to strings"""
-        if isinstance(v, (int, float)):
-            return str(v)
-        return str(v) if v is not None else ""
-
-
-class Insight(BaseModel):
-    title: str
-    explanation: str
-    supporting_data: list[str]
-    confidence: str  # "low" | "medium" | "high"
-
-
-class Recommendation(BaseModel):
-    action: str
-    expected_impact: str
-    risk: str  # "low" | "medium" | "high"
-    requires_owner_confirmation: bool = True
-
-
-class AIInsightsResponse(BaseModel):
-    executive_summary: list[str]
-    anomalies: list[Anomaly]
-    insights: list[Insight]
-    recommendations: list[Recommendation]
-    questions_for_owner: list[str]
-
-
-class BusinessContext(BaseModel):
-    business_type: str = "salon"  # "barber_shop" | "salon" | "clinic"
-    has_deposits: bool = False
-    has_reminders: bool = True
-
-
-class InsightsRequest(BaseModel):
-    analytics: dict
-    business_context: BusinessContext
-
-
-@app.post("/owner/analytics/insights", response_model=AIInsightsResponse)
-async def generate_analytics_insights(req: InsightsRequest):
-    """Generate AI-powered insights from analytics data using GPT-4o mini."""
-    if not settings.openai_api_key:
-        raise HTTPException(status_code=500, detail="OpenAI API key not configured")
-    
-    system_prompt = """You are an AI business analyst for a small service business.
-You analyze booking performance and staff operations.
-You ONLY reason from provided data.
-If data is insufficient, say so.
-You NEVER invent customer intent or pricing reasons."""
-    
-    user_prompt = f"""Analyze the following booking analytics.
-
-Rules:
-- Use only the provided data
-- Do not hallucinate causes
-- Recommendations must be safe and reversible
-- Output STRICT JSON only
-
-Analytics:
-{json.dumps(req.analytics, indent=2)}
-
-Business context:
-{json.dumps(req.business_context.model_dump(), indent=2)}
-
-Return JSON in this EXACT shape:
-
-{{
-  "executive_summary": ["string"],
-  "anomalies": [
-    {{
-      "metric": "string",
-      "direction": "increase | decrease",
-      "value": "string or number",
-      "likely_causes": ["string"],
-      "confidence": "low | medium | high"
-    }}
-  ],
-  "insights": [
-    {{
-      "title": "string",
-      "explanation": "string",
-      "supporting_data": ["string"],
-      "confidence": "low | medium | high"
-    }}
-  ],
-  "recommendations": [
-    {{
-      "action": "string",
-      "expected_impact": "string",
-      "risk": "low | medium | high",
-      "requires_owner_confirmation": true
-    }}
-  ],
-  "questions_for_owner": ["string"]
-}}"""
-
-    try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {settings.openai_api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": "gpt-4o-mini",
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    "temperature": 0.3,
-                    "response_format": {"type": "json_object"},
-                },
-            )
-            response.raise_for_status()
-            data = response.json()
-            content = data["choices"][0]["message"]["content"]
-            parsed = json.loads(content)
-            
-            return AIInsightsResponse(
-                executive_summary=parsed.get("executive_summary", []),
-                anomalies=[Anomaly(**a) for a in parsed.get("anomalies", [])],
-                insights=[Insight(**i) for i in parsed.get("insights", [])],
-                recommendations=[Recommendation(**r) for r in parsed.get("recommendations", [])],
-                questions_for_owner=parsed.get("questions_for_owner", []),
-            )
-    except httpx.HTTPStatusError as e:
-        logger.error(f"OpenAI API error: {e}")
-        raise HTTPException(status_code=500, detail=f"AI service error: {e.response.text}")
-    except json.JSONDecodeError as e:
-        logger.error(f"Failed to parse AI response: {e}")
-        raise HTTPException(status_code=500, detail="Failed to parse AI response")
-    except Exception as e:
-        logger.error(f"Insights generation error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))

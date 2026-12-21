@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.models import Shop, ShopPhoneNumber, ShopMember, ShopMemberRole
-from app.auth import log_audit, AUDIT_SHOP_CREATED, AUDIT_MEMBER_ADDED
+from app.auth import AUDIT_MEMBER_ADDED, AUDIT_SHOP_CREATED, get_current_user_id, log_audit
 
 router = APIRouter()
 
@@ -31,7 +31,12 @@ class CreateShopRequest(BaseModel):
     category: str | None = None
     latitude: float | None = None
     longitude: float | None = None
-    owner_user_id: str = Field(..., min_length=1, max_length=255, description="Auth provider user ID")
+    owner_user_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Auth provider user ID (optional; defaults to authenticated user)",
+    )
 
     @field_validator("name")
     @classmethod
@@ -118,26 +123,37 @@ async def ensure_unique_slug(db: AsyncSession, base_slug: str) -> str:
 @router.post("/shops", response_model=ShopResponse, status_code=201)
 async def create_shop(
     request: CreateShopRequest,
-    db: AsyncSession = Depends(get_session)
+    db: AsyncSession = Depends(get_session),
+    current_user_id: str = Depends(get_current_user_id),
 ):
     """
     Create a new shop (global onboarding endpoint).
-    
-    This endpoint does NOT require shop context - it creates the shop itself.
-    
-    Process:
-    1. Generate unique slug from name
-    2. Check for shop name uniqueness (409 if exists)
-    3. Check for phone number uniqueness (409 if exists)
-    4. Create shop record
-    5. Create shop_phone_numbers entry if phone provided
-    6. Create shop_members OWNER record
-    7. Return shop info
-    
+
+    Requires Clerk JWT authentication. If ``owner_user_id`` is provided,
+    it must match the authenticated user's ID; otherwise it defaults to the
+    authenticated user.
+
     Error Codes:
+    - 401: Missing or invalid authentication token
+    - 403: Authenticated user cannot create a shop for another user ID
     - 409: Shop name already exists OR phone number already in use
     - 422: Invalid input (name too long, invalid phone format, etc.)
     """
+    effective_owner_id = (
+        request.owner_user_id.strip()
+        if request.owner_user_id is not None
+        else current_user_id
+    )
+    if not effective_owner_id:
+        raise HTTPException(
+            status_code=422,
+            detail="owner_user_id cannot be empty or whitespace",
+        )
+    if request.owner_user_id is not None and effective_owner_id != current_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Cannot create a shop on behalf of another user",
+        )
     # Check name uniqueness
     existing_name = await db.execute(
         select(Shop).where(Shop.name == request.name)
@@ -201,7 +217,7 @@ async def create_shop(
     # Create shop_members OWNER record
     owner_member = ShopMember(
         shop_id=new_shop.id,
-        user_id=request.owner_user_id,
+        user_id=effective_owner_id,
         role=ShopMemberRole.OWNER.value
     )
     db.add(owner_member)
@@ -210,7 +226,7 @@ async def create_shop(
     # Note: We log the shop_id after creation, no PII in metadata
     await log_audit(
         db,
-        actor_user_id=request.owner_user_id,
+        actor_user_id=effective_owner_id,
         action=AUDIT_SHOP_CREATED,
         shop_id=new_shop.id,
         target_type="shop",
@@ -265,21 +281,27 @@ async def get_shop_by_slug(
 @router.get("/users/{user_id}/shops", response_model=list[ShopResponse])
 async def get_user_shops(
     user_id: str,
-    db: AsyncSession = Depends(get_session)
+    db: AsyncSession = Depends(get_session),
+    current_user_id: str = Depends(get_current_user_id),
 ):
     """
-    Get all shops where the user is a member.
-    
-    Returns a list of shops where the user has any role (OWNER, MANAGER, EMPLOYEE).
-    Useful for displaying "My Shops" in the UI.
-    
+    Get all shops where the authenticated user is a member.
+
     Returns:
     - 200: List of shops (may be empty if user has no memberships)
+    - 401: Missing or invalid authentication token
+    - 403: Requested user_id does not match authenticated user
     """
+    if user_id != current_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Cannot view shops for another user",
+        )
+
     result = await db.execute(
         select(Shop)
         .join(ShopMember, Shop.id == ShopMember.shop_id)
-        .where(ShopMember.user_id == user_id)
+        .where(ShopMember.user_id == current_user_id)
         .order_by(Shop.created_at.desc())
     )
     shops = result.scalars().all()

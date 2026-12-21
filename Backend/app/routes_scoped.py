@@ -24,14 +24,16 @@ Usage:
     POST /s/demo-salon/public/booking/confirm -> Confirm booking
 """
 
+import json
 import logging
 import re
 from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path, status, Request, Form
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
@@ -968,6 +970,110 @@ class AnalyticsSummaryResponse(BaseModel):
     active_services: int
 
 
+def _int_or_zero(value: object) -> int:
+    return int(value) if isinstance(value, (int, float)) else 0
+
+
+async def _compute_shop_analytics_summary(
+    session: AsyncSession,
+    shop_id: int,
+) -> AnalyticsSummaryResponse:
+    """Compute tenant-scoped analytics summary metrics for a single shop."""
+    total_result = await session.execute(
+        select(func.count(Booking.id)).where(Booking.shop_id == shop_id)
+    )
+    total_bookings = _int_or_zero(total_result.scalar())
+
+    confirmed_result = await session.execute(
+        select(func.count(Booking.id)).where(
+            Booking.shop_id == shop_id,
+            Booking.status == BookingStatus.CONFIRMED,
+        )
+    )
+    confirmed_bookings = _int_or_zero(confirmed_result.scalar())
+
+    revenue_result = await session.execute(
+        select(func.sum(Service.price_cents))
+        .select_from(Booking)
+        .join(Service, Service.id == Booking.service_id)
+        .where(
+            Booking.shop_id == shop_id,
+            Booking.status == BookingStatus.CONFIRMED,
+        )
+    )
+    total_revenue = _int_or_zero(revenue_result.scalar())
+
+    stylists_result = await session.execute(
+        select(func.count(Stylist.id)).where(
+            Stylist.shop_id == shop_id,
+            Stylist.active == True,
+        )
+    )
+    active_stylists = _int_or_zero(stylists_result.scalar())
+
+    services_result = await session.execute(
+        select(func.count(Service.id)).where(Service.shop_id == shop_id)
+    )
+    active_services = _int_or_zero(services_result.scalar())
+
+    return AnalyticsSummaryResponse(
+        total_bookings=total_bookings,
+        confirmed_bookings=confirmed_bookings,
+        total_revenue_cents=total_revenue,
+        active_stylists=active_stylists,
+        active_services=active_services,
+    )
+
+
+class Anomaly(BaseModel):
+    metric: str
+    direction: str  # "increase" | "decrease"
+    value: str
+    likely_causes: list[str]
+    confidence: str  # "low" | "medium" | "high"
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def convert_value_to_string(cls, v):
+        """Convert numeric values to strings."""
+        if isinstance(v, (int, float)):
+            return str(v)
+        return str(v) if v is not None else ""
+
+
+class Insight(BaseModel):
+    title: str
+    explanation: str
+    supporting_data: list[str]
+    confidence: str  # "low" | "medium" | "high"
+
+
+class Recommendation(BaseModel):
+    action: str
+    expected_impact: str
+    risk: str  # "low" | "medium" | "high"
+    requires_owner_confirmation: bool = True
+
+
+class AIInsightsResponse(BaseModel):
+    executive_summary: list[str]
+    anomalies: list[Anomaly]
+    insights: list[Insight]
+    recommendations: list[Recommendation]
+    questions_for_owner: list[str]
+
+
+class BusinessContext(BaseModel):
+    business_type: str = "salon"  # "barber_shop" | "salon" | "clinic"
+    has_deposits: bool = False
+    has_reminders: bool = True
+
+
+class InsightsRequest(BaseModel):
+    analytics: dict = Field(default_factory=dict)
+    business_context: BusinessContext
+
+
 @router.get("/owner/analytics/summary", response_model=AnalyticsSummaryResponse)
 async def scoped_analytics_summary(
     ctx: ShopContext = Depends(get_shop_context_from_slug),
@@ -976,57 +1082,121 @@ async def scoped_analytics_summary(
 ):
     """Get analytics summary for a shop."""
     await require_owner_or_manager(ctx, user_id, session)
-    
-    from sqlalchemy import func
-    
-    # Count bookings
-    total_result = await session.execute(
-        select(func.count(Booking.id)).where(Booking.shop_id == ctx.shop_id)
-    )
-    total_bookings = total_result.scalar() or 0
-    
-    confirmed_result = await session.execute(
-        select(func.count(Booking.id)).where(
-            Booking.shop_id == ctx.shop_id,
-            Booking.status == BookingStatus.CONFIRMED
-        )
-    )
-    confirmed_bookings = confirmed_result.scalar() or 0
-    
-    # Calculate revenue from confirmed bookings (simple estimate)
-    revenue_result = await session.execute(
-        select(func.sum(Service.price_cents))
-        .select_from(Booking)
-        .join(Service, Service.id == Booking.service_id)
-        .where(
-            Booking.shop_id == ctx.shop_id,
-            Booking.status == BookingStatus.CONFIRMED
-        )
-    )
-    total_revenue = revenue_result.scalar() or 0
-    
-    # Count active stylists
-    stylists_result = await session.execute(
-        select(func.count(Stylist.id)).where(
-            Stylist.shop_id == ctx.shop_id,
-            Stylist.active == True
-        )
-    )
-    active_stylists = stylists_result.scalar() or 0
-    
-    # Count services
-    services_result = await session.execute(
-        select(func.count(Service.id)).where(Service.shop_id == ctx.shop_id)
-    )
-    active_services = services_result.scalar() or 0
-    
-    return AnalyticsSummaryResponse(
-        total_bookings=total_bookings,
-        confirmed_bookings=confirmed_bookings,
-        total_revenue_cents=total_revenue,
-        active_stylists=active_stylists,
-        active_services=active_services,
-    )
+    return await _compute_shop_analytics_summary(session, ctx.shop_id)
+
+
+@router.post("/owner/analytics/insights", response_model=AIInsightsResponse)
+async def scoped_analytics_insights(
+    req: InsightsRequest,
+    ctx: ShopContext = Depends(get_shop_context_from_slug),
+    session: AsyncSession = Depends(get_session),
+    user_id: str = Depends(get_current_user_id),
+):
+    """Generate tenant-scoped AI analytics insights for a shop (OWNER/MANAGER only)."""
+    await require_owner_or_manager(ctx, user_id, session)
+
+    if not settings.openai_api_key:
+        raise HTTPException(status_code=500, detail="OpenAI API key not configured")
+
+    shop_summary = await _compute_shop_analytics_summary(session, ctx.shop_id)
+    scoped_analytics = {
+        **(req.analytics or {}),
+        "shop_id": ctx.shop_id,
+        "shop_slug": ctx.shop_slug,
+        "authoritative_shop_summary": shop_summary.model_dump(),
+    }
+
+    system_prompt = """You are an AI business analyst for a small service business.
+You analyze booking performance and staff operations.
+You ONLY reason from provided data.
+If data is insufficient, say so.
+You NEVER invent customer intent or pricing reasons."""
+
+    user_prompt = f"""Analyze the following booking analytics for {ctx.shop_name}.
+
+Rules:
+- Use only the provided data
+- Do not hallucinate causes
+- Recommendations must be safe and reversible
+- Output STRICT JSON only
+
+Analytics:
+{json.dumps(scoped_analytics, indent=2)}
+
+Business context:
+{json.dumps(req.business_context.model_dump(), indent=2)}
+
+Return JSON in this EXACT shape:
+
+{{
+  "executive_summary": ["string"],
+  "anomalies": [
+    {{
+      "metric": "string",
+      "direction": "increase | decrease",
+      "value": "string or number",
+      "likely_causes": ["string"],
+      "confidence": "low | medium | high"
+    }}
+  ],
+  "insights": [
+    {{
+      "title": "string",
+      "explanation": "string",
+      "supporting_data": ["string"],
+      "confidence": "low | medium | high"
+    }}
+  ],
+  "recommendations": [
+    {{
+      "action": "string",
+      "expected_impact": "string",
+      "risk": "low | medium | high",
+      "requires_owner_confirmation": true
+    }}
+  ],
+  "questions_for_owner": ["string"]
+}}"""
+
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {settings.openai_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "temperature": 0.3,
+                    "response_format": {"type": "json_object"},
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+            content = data["choices"][0]["message"]["content"]
+            parsed = json.loads(content)
+
+            return AIInsightsResponse(
+                executive_summary=parsed.get("executive_summary", []),
+                anomalies=[Anomaly(**a) for a in parsed.get("anomalies", [])],
+                insights=[Insight(**i) for i in parsed.get("insights", [])],
+                recommendations=[Recommendation(**r) for r in parsed.get("recommendations", [])],
+                questions_for_owner=parsed.get("questions_for_owner", []),
+            )
+    except httpx.HTTPStatusError as e:
+        logger.error(f"OpenAI API error for shop_id={ctx.shop_id}: {e}")
+        raise HTTPException(status_code=500, detail=f"AI service error: {e.response.text}")
+    except json.JSONDecodeError as e:
+        logger.error(f"Failed to parse AI response for shop_id={ctx.shop_id}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to parse AI response")
+    except Exception as e:
+        logger.error(f"Insights generation error for shop_id={ctx.shop_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # ────────────────────────────────────────────────────────────────
@@ -1528,6 +1698,12 @@ def to_local_time_str(utc_dt: datetime, tz_offset_minutes: int) -> str:
     return local_dt.strftime("%H:%M")
 
 
+def to_local_date_str(utc_dt: datetime, tz_offset_minutes: int) -> str:
+    """Convert UTC datetime to local YYYY-MM-DD string."""
+    local_dt = utc_dt - timedelta(minutes=tz_offset_minutes)
+    return local_dt.strftime("%Y-%m-%d")
+
+
 def to_utc_from_local(date: datetime.date, local_time: time, tz_offset_minutes: int) -> datetime:
     """Convert local date/time to UTC datetime."""
     local_dt = datetime.combine(date, local_time)
@@ -1698,6 +1874,51 @@ async def scoped_owner_schedule(
         bookings=bookings,
         time_off=time_off,
     )
+
+
+class OwnerTimeOffEntry(BaseModel):
+    start_time: str
+    end_time: str
+    date: str
+    reason: str | None = None
+
+
+@router.get("/owner/stylists/{stylist_id}/time_off", response_model=list[OwnerTimeOffEntry])
+async def scoped_owner_time_off_for_stylist(
+    stylist_id: int,
+    tz_offset_minutes: int = 0,
+    ctx: ShopContext = Depends(get_shop_context_from_slug),
+    session: AsyncSession = Depends(get_session),
+    user_id: str = Depends(get_current_user_id),
+):
+    """Get time-off entries for a single stylist belonging to the shop (OWNER/MANAGER only)."""
+    await require_owner_or_manager(ctx, user_id, session)
+
+    stylist_result = await session.execute(
+        select(Stylist).where(Stylist.id == stylist_id, Stylist.shop_id == ctx.shop_id)
+    )
+    stylist = stylist_result.scalar_one_or_none()
+    if not stylist:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stylist not found")
+
+    result = await session.execute(
+        select(TimeOffBlock)
+        .join(Stylist, Stylist.id == TimeOffBlock.stylist_id)
+        .where(
+            TimeOffBlock.stylist_id == stylist.id,
+            Stylist.shop_id == ctx.shop_id,
+        )
+        .order_by(TimeOffBlock.start_at_utc)
+    )
+    return [
+        OwnerTimeOffEntry(
+            start_time=to_local_time_str(block.start_at_utc, tz_offset_minutes),
+            end_time=to_local_time_str(block.end_at_utc, tz_offset_minutes),
+            date=to_local_date_str(block.start_at_utc, tz_offset_minutes),
+            reason=block.reason,
+        )
+        for block in result.scalars().all()
+    ]
 
 
 # ────────────────────────────────────────────────────────────────

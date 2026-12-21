@@ -973,3 +973,374 @@ async def test_salon_email_builder_and_ics_sender_preserve_plaintext_and_protect
                 ics_filename="invite.ics",
                 ics_text=raw_ics,
             )
+
+
+# ============================================================================
+# 7. Step 5b Onboarding Auth, Legacy /owner Cleanup, Scoped Routes, Upload Guard
+# ============================================================================
+
+def _step5b_client(monkeypatch, mock_db_session, *, user_id: str | None = None, shop_context=None):
+    """Create a TestClient with mocked DB session, optional mocked Clerk user, and optional shop slug context."""
+    from fastapi.testclient import TestClient
+    from app.core.db import get_session
+    from app.main import app
+
+    def _fake_verify(token: str):
+        if user_id and token == f"jwt-{user_id}":
+            return {"sub": user_id}
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+    monkeypatch.setattr("app.clerk_auth.verify_clerk_token", _fake_verify)
+
+    async def _override_session():
+        yield mock_db_session
+
+    app.dependency_overrides[get_session] = _override_session
+    if shop_context is not None:
+        from app.routes_scoped import get_shop_context_from_slug
+
+        async def _override_shop_ctx():
+            return shop_context
+
+        app.dependency_overrides[get_shop_context_from_slug] = _override_shop_ctx
+
+    return TestClient(app)
+
+
+def test_onboarding_endpoints_enforce_clerk_jwt_and_ownership(monkeypatch):
+    from unittest.mock import patch
+    from app.main import app
+    from app.models import Shop, ShopMember, ShopMemberRole
+
+    created_objects = []
+
+    def _no_conflict():
+        res = MagicMock()
+        res.scalar_one_or_none.return_value = None
+        res.scalars.return_value.all.return_value = []
+        return res
+
+    session = AsyncMock()
+    session.execute = AsyncMock(side_effect=[_no_conflict(), _no_conflict()])
+
+    def _add(obj):
+        if isinstance(obj, Shop) and getattr(obj, "id", None) is None:
+            obj.id = 101
+            obj.timezone = obj.timezone or "America/Phoenix"
+        created_objects.append(obj)
+
+    session.add = MagicMock(side_effect=_add)
+    session.flush = AsyncMock()
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+
+    client = _step5b_client(monkeypatch, session, user_id="user_alpha")
+    try:
+        # 1. Unauthenticated requests rejected with 401
+        assert client.post("/shops", json={"name": "Studio Alpha"}).status_code == 401
+        assert client.get("/users/user_alpha/shops").status_code == 401
+
+        # 2. Mismatched owner_user_id rejected with 403
+        mismatch_resp = client.post(
+            "/shops",
+            json={"name": "Studio Alpha", "owner_user_id": "user_beta"},
+            headers={"Authorization": "Bearer jwt-user_alpha"},
+        )
+        assert mismatch_resp.status_code == 403
+
+        # 3. Omitting owner_user_id defaults ownership & audit actor to authenticated JWT user
+        create_resp = client.post(
+            "/shops",
+            json={"name": "Studio Alpha"},
+            headers={"Authorization": "Bearer jwt-user_alpha"},
+        )
+        assert create_resp.status_code == 201
+        members = [obj for obj in created_objects if isinstance(obj, ShopMember)]
+        assert len(members) == 1
+        assert members[0].user_id == "user_alpha"
+        assert members[0].role == ShopMemberRole.OWNER.value
+
+        # 4. Cross-user GET /users/{other}/shops rejected with 403
+        assert (
+            client.get(
+                "/users/user_beta/shops",
+                headers={"Authorization": "Bearer jwt-user_alpha"},
+            ).status_code
+            == 403
+        )
+
+        # 5. Self GET /users/{me}/shops returns 200 and GET /shops/{slug} remains public
+        list_res = MagicMock()
+        demo_shop = Shop(id=101, name="Studio Alpha", slug="studio-alpha", timezone="America/Phoenix")
+        list_res.scalars.return_value.all.return_value = [demo_shop]
+        slug_res = MagicMock()
+        slug_res.scalar_one_or_none.return_value = demo_shop
+        session.execute = AsyncMock(side_effect=[list_res, slug_res])
+
+        self_resp = client.get(
+            "/users/user_alpha/shops",
+            headers={"Authorization": "Bearer jwt-user_alpha"},
+        )
+        assert self_resp.status_code == 200
+        assert self_resp.json()[0]["slug"] == "studio-alpha"
+
+        with patch("app.clerk_auth.verify_clerk_token", side_effect=AssertionError("public lookup must not verify JWT")):
+            public_resp = client.get("/shops/studio-alpha")
+            assert public_resp.status_code == 200
+            assert public_resp.json()["slug"] == "studio-alpha"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_legacy_unauthenticated_owner_routes_removed_and_only_deprecated_ai_remain():
+    from app.main import app
+
+    registered = {(route.path, method) for route in app.routes for method in (getattr(route, "methods", None) or [])}
+    removed_routes = [
+        ("/owner/call-summaries", "GET"),
+        ("/owner/search", "POST"),
+        ("/owner/rag-metrics", "GET"),
+        ("/owner/suggested-prompts", "GET"),
+        ("/owner/ingest-call", "POST"),
+        ("/owner/promos", "POST"),
+        ("/owner/promos", "GET"),
+        ("/owner/promos/{promo_id}", "PATCH"),
+        ("/owner/promos/{promo_id}", "DELETE"),
+        ("/owner/schedule", "GET"),
+        ("/owner/stylists/{stylist_id}/time_off", "GET"),
+        ("/owner/bookings/reschedule", "POST"),
+        ("/owner/bookings/cancel", "POST"),
+        ("/owner/analytics/summary", "GET"),
+        ("/owner/analytics/insights", "POST"),
+    ]
+    for path, method in removed_routes:
+        assert (path, method) not in registered
+
+    remaining_legacy_owner = {
+        route.path: bool(getattr(route, "deprecated", False))
+        for route in app.routes
+        if route.path == "/owner" or route.path.startswith("/owner/")
+    }
+    assert remaining_legacy_owner == {
+        "/owner/chat": True,
+        "/owner/ask": True,
+        "/owner/ask/enhanced": True,
+    }
+
+
+def test_new_scoped_time_off_and_analytics_insights_enforce_auth_and_tenant_scope(monkeypatch):
+    from unittest.mock import patch
+    from app.main import app
+    from app import routes_scoped
+    from app.models import ShopMember, ShopMemberRole, Stylist, TimeOffBlock
+
+    ctx = _make_shop_context(shop_id=55, slug="studio-55")
+    session = AsyncMock()
+    client = _step5b_client(monkeypatch, session, user_id="owner_55", shop_context=ctx)
+    try:
+        # 1. Missing JWT fails with 401
+        assert client.get("/s/studio-55/owner/stylists/9/time_off").status_code == 401
+        assert (
+            client.post(
+                "/s/studio-55/owner/analytics/insights",
+                json={"analytics": {}, "business_context": {"business_type": "salon"}},
+            ).status_code
+            == 401
+        )
+
+        # 2. Employee role rejected with 403
+        emp_res = MagicMock()
+        emp_res.scalar_one_or_none.return_value = ShopMember(shop_id=55, user_id="emp_55", role=ShopMemberRole.EMPLOYEE.value)
+        emp_client = _step5b_client(monkeypatch, session, user_id="emp_55", shop_context=ctx)
+        session.execute = AsyncMock(return_value=emp_res)
+        assert (
+            emp_client.get(
+                "/s/studio-55/owner/stylists/9/time_off",
+                headers={"Authorization": "Bearer jwt-emp_55"},
+            ).status_code
+            == 403
+        )
+
+        # Re-bind owner client
+        client = _step5b_client(monkeypatch, session, user_id="owner_55", shop_context=ctx)
+        owner_res = MagicMock()
+        owner_res.scalar_one_or_none.return_value = ShopMember(shop_id=55, user_id="owner_55", role=ShopMemberRole.OWNER.value)
+
+        # 3. Cross-tenant stylist ID returns 404
+        missing_stylist = MagicMock()
+        missing_stylist.scalar_one_or_none.return_value = None
+        session.execute = AsyncMock(side_effect=[owner_res, missing_stylist])
+        assert (
+            client.get(
+                "/s/studio-55/owner/stylists/999/time_off",
+                headers={"Authorization": "Bearer jwt-owner_55"},
+            ).status_code
+            == 404
+        )
+
+        # 4. In-shop stylist returns formatted time off
+        stylist_res = MagicMock()
+        stylist_res.scalar_one_or_none.return_value = Stylist(id=9, shop_id=55, name="Alex", active=True)
+        block = TimeOffBlock(
+            id=1,
+            stylist_id=9,
+            start_at_utc=datetime(2026, 7, 1, 16, 0, tzinfo=timezone.utc),
+            end_at_utc=datetime(2026, 7, 1, 18, 0, tzinfo=timezone.utc),
+            reason="Doctor",
+        )
+        blocks_res = MagicMock()
+        blocks_res.scalars.return_value.all.return_value = [block]
+        session.execute = AsyncMock(side_effect=[owner_res, stylist_res, blocks_res])
+
+        time_off_resp = client.get(
+            "/s/studio-55/owner/stylists/9/time_off?tz_offset_minutes=0",
+            headers={"Authorization": "Bearer jwt-owner_55"},
+        )
+        assert time_off_resp.status_code == 200
+        assert time_off_resp.json() == [
+            {"start_time": "16:00", "end_time": "18:00", "date": "2026-07-01", "reason": "Doctor"}
+        ]
+
+        # 5. Scoped analytics insights computes shop stats for ctx.shop_id and returns AI response
+        def _scalar_num(val: int):
+            r = MagicMock()
+            r.scalar.return_value = val
+            return r
+
+        session.execute = AsyncMock(
+            side_effect=[
+                owner_res,
+                _scalar_num(12),
+                _scalar_num(10),
+                _scalar_num(45000),
+                _scalar_num(3),
+                _scalar_num(5),
+            ]
+        )
+        captured_prompts = []
+
+        class DummyResp:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": json.dumps(
+                                    {
+                                        "executive_summary": ["12 bookings recorded."],
+                                        "anomalies": [],
+                                        "insights": [],
+                                        "recommendations": [],
+                                        "questions_for_owner": [],
+                                    }
+                                )
+                            }
+                        }
+                    ]
+                }
+
+        class DummyClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def post(self, url, headers=None, json=None):
+                captured_prompts.append(json)
+                return DummyResp()
+
+        monkeypatch.setattr(routes_scoped.settings, "openai_api_key", "test-openai-key")
+        with patch("app.routes_scoped.httpx.AsyncClient", DummyClient):
+            insights_resp = client.post(
+                "/s/studio-55/owner/analytics/insights",
+                json={"analytics": {}, "business_context": {"business_type": "salon"}},
+                headers={"Authorization": "Bearer jwt-owner_55"},
+            )
+        assert insights_resp.status_code == 200
+        assert insights_resp.json()["executive_summary"] == ["12 bookings recorded."]
+        prompt_text = captured_prompts[0]["messages"][1]["content"]
+        assert '"shop_id": 55' in prompt_text
+        assert '"total_bookings": 12' in prompt_text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_style_image_upload_hardening(monkeypatch):
+    from unittest.mock import patch
+    from fastapi.testclient import TestClient
+    from app import main as app_main
+
+    app_main.reset_style_upload_rate_limiter()
+    monkeypatch.setattr(app_main.settings, "cloudinary_cloud_name", "demo-cloud")
+    monkeypatch.setattr(app_main.settings, "cloudinary_upload_preset", "demo-preset")
+    monkeypatch.setattr(app_main.settings, "cloudinary_api_key", "demo-key")
+
+    class DummyResp:
+        status_code = 200
+
+        def json(self):
+            return {"secure_url": "https://res.cloudinary.com/demo/image/upload/style.png"}
+
+    class DummyClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, data=None, files=None):
+            return DummyResp()
+
+    valid_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    client = TestClient(app_main.app)
+
+    # 1. Spoofed bytes with image/png Content-Type -> 400
+    spoof_resp = client.post(
+        "/uploads/style-image",
+        files={"file": ("evil.png", b"<svg><script>alert(1)</script></svg>", "image/png")},
+    )
+    assert spoof_resp.status_code == 400
+
+    # 2. Unsupported MIME type -> 400
+    bad_type_resp = client.post(
+        "/uploads/style-image",
+        files={"file": ("evil.svg", b"<svg/>", "image/svg+xml")},
+    )
+    assert bad_type_resp.status_code == 400
+
+    # 3. Payload larger than 5 MB -> 413
+    oversized_payload = valid_png + b"A" * (5 * 1024 * 1024)
+    large_resp = client.post(
+        "/uploads/style-image",
+        files={"file": ("huge.png", oversized_payload, "image/png")},
+    )
+    assert large_resp.status_code == 413
+
+    # 4. Valid guest upload (no auth) succeeds & rate-limits past 15 calls in 60s window
+    app_main.reset_style_upload_rate_limiter()
+    with patch("app.main.httpx.AsyncClient", DummyClient):
+        for i in range(15):
+            ok_resp = client.post(
+                "/uploads/style-image",
+                files={"file": ("style.png", valid_png, "image/png")},
+            )
+            assert ok_resp.status_code == 200, f"request {i} failed unexpectedly"
+            assert ok_resp.json()["image_url"].startswith("https://res.cloudinary.com/")
+
+        limited_resp = client.post(
+            "/uploads/style-image",
+            files={"file": ("style.png", valid_png, "image/png")},
+        )
+        assert limited_resp.status_code == 429
+        assert "Retry-After" in limited_resp.headers
+    app_main.reset_style_upload_rate_limiter()

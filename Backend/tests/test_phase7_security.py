@@ -310,7 +310,11 @@ async def test_owner_chat_manager_allowed(
 # ============================================================================
 
 @pytest.mark.asyncio
-async def test_create_shop_creates_audit_log(client: AsyncClient, async_session: AsyncSession):
+async def test_create_shop_creates_audit_log(
+    client: AsyncClient,
+    async_session: AsyncSession,
+    mock_clerk_auth,
+):
     """
     Test: POST /shops creates both shop_members OWNER row AND audit_logs row
     """
@@ -324,6 +328,7 @@ async def test_create_shop_creates_audit_log(client: AsyncClient, async_session:
             "owner_user_id": "audit_test_owner",
             "timezone": "America/New_York",
         },
+        headers=_bearer_headers("audit_test_owner"),
     )
     
     assert response.status_code == 201
@@ -409,25 +414,52 @@ async def test_owner_chat_creates_audit_log(
 # ============================================================================
 
 @pytest.mark.asyncio
-async def test_public_endpoints_remain_public(client: AsyncClient):
+async def test_public_endpoints_remain_public(client: AsyncClient, mock_clerk_auth):
     """
-    Test: POST /shops and GET /shops/{slug} remain PUBLIC (no auth required)
+    Test: GET /shops/{slug} remains PUBLIC while POST /shops and GET /users/{id}/shops require auth
     """
     import uuid
     unique_name = f"Public Test {uuid.uuid4().hex[:8]}"
-    
-    # POST /shops should work without auth
+
+    # Unauthenticated POST /shops must be rejected
+    unauth_create = await client.post(
+        "/shops",
+        json={"name": unique_name},
+    )
+    assert unauth_create.status_code == 401
+
+    # Unauthenticated GET /users/{id}/shops must be rejected
+    unauth_list = await client.get("/users/public_test_owner/shops")
+    assert unauth_list.status_code == 401
+
+    # Authenticated POST /shops succeeds
     create_response = await client.post(
         "/shops",
         json={
             "name": unique_name,
             "owner_user_id": "public_test_owner",
         },
+        headers=_bearer_headers("public_test_owner"),
     )
     assert create_response.status_code == 201
     slug = create_response.json()["slug"]
-    
-    # GET /shops/{slug} should work without auth
+
+    # Cross-user GET /users/{other}/shops is forbidden
+    forbidden_list = await client.get(
+        "/users/public_test_owner/shops",
+        headers=_bearer_headers("different_user"),
+    )
+    assert forbidden_list.status_code == 403
+
+    # Self GET /users/{id}/shops succeeds
+    self_list = await client.get(
+        "/users/public_test_owner/shops",
+        headers=_bearer_headers("public_test_owner"),
+    )
+    assert self_list.status_code == 200
+    assert any(s["slug"] == slug for s in self_list.json())
+
+    # GET /shops/{slug} remains public without auth
     get_response = await client.get(f"/shops/{slug}")
     assert get_response.status_code == 200
     assert get_response.json()["name"] == unique_name
