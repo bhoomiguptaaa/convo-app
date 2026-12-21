@@ -15,12 +15,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core.config import get_settings
 from .models import Service, ServiceRule, Stylist, StylistSpecialty
-from .vector_search import get_context_for_query, search_similar_chunks
-from .tenancy import LEGACY_DEFAULT_SHOP_ID
+from .vector_search import get_context_for_query
 
 settings = get_settings()
 
 SUPPORTED_RULES = {"weekends_only", "weekdays_only", "weekday_evenings", "none"}
+
+
+def _validate_shop_id(shop_id: int) -> int:
+    """Validate that shop_id is a positive integer so helpers fail closed."""
+    if isinstance(shop_id, bool) or not isinstance(shop_id, int) or shop_id <= 0:
+        raise ValueError(f"Valid positive shop_id is required, got {shop_id!r}")
+    return shop_id
 
 
 class OwnerChatMessage(BaseModel):
@@ -181,7 +187,8 @@ def shorten_reply(text: str) -> str:
 
 
 async def get_services_context(session: AsyncSession, shop_id: int) -> str:
-    """Get services context scoped to shop_id."""
+    """Get services context scoped strictly to shop_id."""
+    _validate_shop_id(shop_id)
     result = await session.execute(
         select(Service).where(Service.shop_id == shop_id).order_by(Service.id)
     )
@@ -189,8 +196,21 @@ async def get_services_context(session: AsyncSession, shop_id: int) -> str:
     if not services:
         return "No services available."
 
-    rules_result = await session.execute(select(ServiceRule))
-    rules = {r.service_id: r.rule for r in rules_result.scalars().all()}
+    service_ids = [svc.id for svc in services]
+    allowed_service_ids = set(service_ids)
+    rules_result = await session.execute(
+        select(ServiceRule)
+        .join(Service, ServiceRule.service_id == Service.id)
+        .where(
+            Service.shop_id == shop_id,
+            ServiceRule.service_id.in_(service_ids),
+        )
+    )
+    rules = {
+        r.service_id: r.rule
+        for r in rules_result.scalars().all()
+        if r.service_id in allowed_service_ids
+    }
 
     lines = []
     for svc in services:
@@ -201,7 +221,8 @@ async def get_services_context(session: AsyncSession, shop_id: int) -> str:
 
 
 async def get_stylists_context(session: AsyncSession, shop_id: int) -> str:
-    """Get stylists context scoped to shop_id."""
+    """Get stylists context scoped strictly to shop_id."""
+    _validate_shop_id(shop_id)
     result = await session.execute(
         select(Stylist).where(Stylist.shop_id == shop_id).order_by(Stylist.id)
     )
@@ -209,10 +230,20 @@ async def get_stylists_context(session: AsyncSession, shop_id: int) -> str:
     if not stylists:
         return "No stylists available."
 
-    specialties_result = await session.execute(select(StylistSpecialty))
+    stylist_ids = [stylist.id for stylist in stylists]
+    allowed_stylist_ids = set(stylist_ids)
+    specialties_result = await session.execute(
+        select(StylistSpecialty)
+        .join(Stylist, StylistSpecialty.stylist_id == Stylist.id)
+        .where(
+            Stylist.shop_id == shop_id,
+            StylistSpecialty.stylist_id.in_(stylist_ids),
+        )
+    )
     specialties: dict[int, list[str]] = {}
     for specialty in specialties_result.scalars().all():
-        specialties.setdefault(specialty.stylist_id, []).append(specialty.tag)
+        if specialty.stylist_id in allowed_stylist_ids:
+            specialties.setdefault(specialty.stylist_id, []).append(specialty.tag)
 
     lines = []
     for stylist in stylists:
@@ -248,14 +279,12 @@ ALLOWED_ACTIONS = {
     "delete_promo",
 }
 
-# PHASE 2: Use LEGACY_DEFAULT_SHOP_ID from tenancy module
-
-
-async def get_call_context_for_query(user_query: str, session: AsyncSession, shop_id: int = LEGACY_DEFAULT_SHOP_ID) -> str:
+async def get_call_context_for_query(user_query: str, session: AsyncSession, shop_id: int) -> str:
     """
     Check if the user query might benefit from call transcript context.
-    If so, fetch relevant chunks from the vector store.
+    If so, fetch relevant chunks from the vector store scoped to shop_id.
     """
+    _validate_shop_id(shop_id)
     # Keywords that suggest the user wants info from past calls
     call_keywords = [
         "call", "calls", "transcript", "conversation", "said", "mentioned",
@@ -290,8 +319,9 @@ async def get_call_context_for_query(user_query: str, session: AsyncSession, sho
 async def owner_chat_with_ai(
     messages: list[OwnerChatMessage],
     session: AsyncSession,
-    shop_id: int = LEGACY_DEFAULT_SHOP_ID,  # Phase 3: Required for tenant isolation
+    shop_id: int,
 ) -> OwnerChatResponse:
+    _validate_shop_id(shop_id)
     if not settings.openai_api_key:
         return OwnerChatResponse(
             reply="Owner assistant is not configured yet. Please add OPENAI_API_KEY.",
@@ -312,7 +342,7 @@ async def owner_chat_with_ai(
     
     call_context = ""
     if last_user_message:
-        call_context = await get_call_context_for_query(last_user_message, session)
+        call_context = await get_call_context_for_query(last_user_message, session, shop_id=shop_id)
     
     system_prompt = SYSTEM_PROMPT.format(
         services=services_text,

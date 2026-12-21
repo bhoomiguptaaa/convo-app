@@ -358,3 +358,178 @@ def test_ephemeral_secret_fallback_works_without_env_and_is_not_static(monkeypat
     finally:
         monkeypatch.setattr(employee_auth, "_ephemeral_jwt_secret", None)
         get_settings.cache_clear()
+
+
+# ────────────────────────────────────────────────────────────────
+# 4. owner_chat.py Multi-Tenant shop_id Scoping
+# ────────────────────────────────────────────────────────────────
+
+
+def _make_scalars_execute_result(items: list) -> MagicMock:
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = items
+    return result
+
+
+@pytest.mark.asyncio
+async def test_owner_chat_get_services_context_scopes_services_and_rules():
+    from app import owner_chat
+
+    services = [SimpleNamespace(id=101, name="Haircut", price_cents=4500, duration_minutes=45)]
+    # Simulated query response includes a cross-tenant rule to verify Python-level guard too
+    rules = [
+        SimpleNamespace(service_id=101, rule="weekends_only"),
+        SimpleNamespace(service_id=999, rule="weekdays_only"),
+    ]
+    session = AsyncMock()
+    session.execute = AsyncMock(
+        side_effect=[
+            _make_scalars_execute_result(services),
+            _make_scalars_execute_result(rules),
+        ]
+    )
+
+    text = await owner_chat.get_services_context(session, shop_id=42)
+    assert "ID 101: Haircut ($45.00, 45 min, rule=weekends_only)" in text
+    assert "999" not in text
+
+    svc_stmt = session.execute.await_args_list[0].args[0]
+    svc_compiled = svc_stmt.compile()
+    assert "services.shop_id =" in str(svc_compiled)
+    assert 42 in svc_compiled.params.values()
+
+    rule_stmt = session.execute.await_args_list[1].args[0]
+    rule_compiled = rule_stmt.compile()
+    rule_sql = str(rule_compiled)
+    assert "JOIN services" in rule_sql
+    assert "services.shop_id =" in rule_sql
+    assert "service_rules.service_id IN" in rule_sql
+    assert 42 in rule_compiled.params.values()
+    assert [101] in rule_compiled.params.values()
+
+
+@pytest.mark.asyncio
+async def test_owner_chat_get_stylists_context_scopes_stylists_and_specialties():
+    from datetime import time as dt_time
+    from app import owner_chat
+
+    stylists = [
+        SimpleNamespace(id=201, name="Alex", work_start=dt_time(9, 0), work_end=dt_time(17, 0)),
+    ]
+    specialties = [
+        SimpleNamespace(stylist_id=201, tag="fades"),
+        SimpleNamespace(stylist_id=888, tag="other-shop-tag"),
+    ]
+    session = AsyncMock()
+    session.execute = AsyncMock(
+        side_effect=[
+            _make_scalars_execute_result(stylists),
+            _make_scalars_execute_result(specialties),
+        ]
+    )
+
+    text = await owner_chat.get_stylists_context(session, shop_id=42)
+    assert "ID 201: Alex (09:00–17:00, specialties=fades)" in text
+    assert "other-shop-tag" not in text
+
+    stylist_stmt = session.execute.await_args_list[0].args[0]
+    stylist_compiled = stylist_stmt.compile()
+    assert "stylists.shop_id =" in str(stylist_compiled)
+    assert 42 in stylist_compiled.params.values()
+
+    spec_stmt = session.execute.await_args_list[1].args[0]
+    spec_compiled = spec_stmt.compile()
+    spec_sql = str(spec_compiled)
+    assert "JOIN stylists" in spec_sql
+    assert "stylists.shop_id =" in spec_sql
+    assert "stylist_specialties.stylist_id IN" in spec_sql
+    assert 42 in spec_compiled.params.values()
+    assert [201] in spec_compiled.params.values()
+
+
+@pytest.mark.asyncio
+async def test_owner_chat_with_ai_forwards_shop_id_to_call_context_and_queries(monkeypatch):
+    from datetime import time as dt_time
+    from unittest.mock import patch
+    from app import owner_chat
+
+    monkeypatch.setattr(owner_chat.settings, "openai_api_key", "test-openai-key")
+    monkeypatch.setattr(owner_chat.settings, "chat_timezone", "America/Phoenix")
+
+    services = [SimpleNamespace(id=301, name="Trim", price_cents=3000, duration_minutes=30)]
+    rules = [SimpleNamespace(service_id=301, rule="none")]
+    stylists = [SimpleNamespace(id=401, name="Sam", work_start=dt_time(10, 0), work_end=dt_time(18, 0))]
+    specialties = []
+
+    session = AsyncMock()
+    session.execute = AsyncMock(
+        side_effect=[
+            _make_scalars_execute_result(services),
+            _make_scalars_execute_result(rules),
+            _make_scalars_execute_result(stylists),
+            _make_scalars_execute_result(specialties),
+        ]
+    )
+
+    mock_response = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content="Here is what callers asked about."))]
+    )
+    mock_openai_client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(return_value=mock_response)))
+    )
+
+    with (
+        patch("app.owner_chat.get_context_for_query", new_callable=AsyncMock, return_value="Customer asked about Saturday availability") as mock_rag,
+        patch("app.owner_chat.AsyncOpenAI", return_value=mock_openai_client),
+    ):
+        res = await owner_chat.owner_chat_with_ai(
+            messages=[owner_chat.OwnerChatMessage(role="user", content="What did customers say in past calls?")],
+            session=session,
+            shop_id=42,
+        )
+
+    assert res.reply == "Here is what callers asked about."
+    mock_rag.assert_awaited_once()
+    assert mock_rag.await_args.kwargs["shop_id"] == 42
+    for call in session.execute.await_args_list:
+        compiled = call.args[0].compile()
+        assert 42 in compiled.params.values()
+        assert 1 not in compiled.params.values()
+        assert [1] not in compiled.params.values()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_shop_id", [None, 0, -1, False, True])
+async def test_owner_chat_helpers_fail_closed_on_invalid_shop_id(bad_shop_id):
+    from app import owner_chat
+
+    session = AsyncMock()
+
+    with pytest.raises(ValueError):
+        await owner_chat.get_services_context(session, shop_id=bad_shop_id)
+    with pytest.raises(ValueError):
+        await owner_chat.get_stylists_context(session, shop_id=bad_shop_id)
+    with pytest.raises(ValueError):
+        await owner_chat.get_call_context_for_query("any call?", session, shop_id=bad_shop_id)
+    with pytest.raises(ValueError):
+        await owner_chat.owner_chat_with_ai(
+            [owner_chat.OwnerChatMessage(role="user", content="hi")],
+            session,
+            shop_id=bad_shop_id,
+        )
+
+    session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_owner_chat_requires_explicit_shop_id_argument():
+    from app import owner_chat
+
+    session = AsyncMock()
+    with pytest.raises(TypeError):
+        await owner_chat.owner_chat_with_ai(
+            [owner_chat.OwnerChatMessage(role="user", content="list services")],
+            session,
+        )
+    with pytest.raises(TypeError):
+        await owner_chat.get_call_context_for_query("calls today", session)
