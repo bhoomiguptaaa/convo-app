@@ -9,6 +9,8 @@
 Chat · Voice · WhatsApp · ChatGPT Plugin · Owner Dashboard
 
 [![CI](https://github.com/bhoomiguptaaa/convo-app/actions/workflows/ci.yml/badge.svg)](https://github.com/bhoomiguptaaa/convo-app/actions/workflows/ci.yml)
+![Unit Coverage](https://img.shields.io/badge/unit%20coverage-39%25-blue)
+[![Ruff](https://img.shields.io/badge/Ruff-0%20errors-D7FF64?logo=ruff&logoColor=000000)](https://docs.astral.sh/ruff/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![pgvector](https://img.shields.io/badge/pgvector-RAG-blueviolet)](https://github.com/pgvector/pgvector)
@@ -124,7 +126,7 @@ Every request resolves to a single `ShopContext` dataclass (frozen / immutable) 
 - **Employee portal auth:** salted `bcrypt` PIN hashing (`employee_auth.py`) + `HS256` signed JWTs bound to `shop_id` (with transparent SHA-256 upgrade on login)
 - **Fail-closed gates:** Twilio HMAC signature verification enabled by default, mandatory `X-API-Key` header verification on public booking routes, rate-limited (`<= 5 MB` chunk-bounded, magic-byte-validated) style-image uploads, and HTML-escaped email templates with CRLF header protection
 
-**Audit & Static Verification:** `audit_logs` table records actor, action, target, and JSON metadata for every significant mutation. `python3 -B scripts/check_tenant_scoping.py --strict` passes with `0 CRITICAL / 0 HIGH / 0 WARNING`, and Next.js 16 route protection runs via `frontend/src/proxy.ts` with `0` TypeScript errors and `0` ESLint errors/warnings (`npm run lint -- --max-warnings=0`).
+**Audit & Static Verification:** `audit_logs` table records actor, action, target, and JSON metadata for every significant mutation. Both `ruff check --config Backend/pyproject.toml` (`0` errors across `Backend/app`, `Backend/tests`, and `scripts`) and `python3 -B scripts/check_tenant_scoping.py --strict` (`0 CRITICAL / 0 HIGH / 0 WARNING`) pass in CI, `pytest --cov=app` enforces unit coverage (`39%` overall across `app/`), and Next.js 16 route protection runs via `frontend/src/proxy.ts` with `0` TypeScript errors and `0` ESLint errors/warnings (`npm run lint -- --max-warnings=0`).
 
 ---
 
@@ -165,7 +167,8 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 | HTTP client | httpx (async) | 0.27.2 |
 | Email | Resend API | — |
 | Geocoding | Google Maps API + DB cache | — |
-| Testing | pytest + pytest-asyncio (15 test suites: 198 unit + 50 CI DB integration tests) | — |
+| Testing & Coverage | pytest + pytest-asyncio + pytest-cov (15 suites: 198 unit tests at 39% `app/` coverage + 50 CI DB integration tests) | 7.1.0 (cov) |
+| Linting & Static QA | Ruff (`ruff check --config Backend/pyproject.toml`) + `check_tenant_scoping.py --strict` | 0.17.8 (Ruff) |
 
 ### Frontend
 
@@ -180,7 +183,7 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 
 ### Infrastructure
 
-- GitHub Actions 4-job CI (`.github/workflows/ci.yml`): backend unit & static checks, `pgvector/pgvector:pg16` migrations (`000`–`016`) + integration tests, frontend typecheck/lint/build, and Docker Compose build
+- GitHub Actions 4-job CI (`.github/workflows/ci.yml`): Ruff lint (`0` errors across `Backend/app`, `Backend/tests`, and `scripts`), `check_tenant_scoping.py --strict`, and 198 unit tests with `pytest-cov` (`39%` statement coverage); `pgvector/pgvector:pg16` migrations (`000`–`016`) + 50 integration tests; frontend `tsc --noEmit` + `npm run lint -- --max-warnings=0` + Next.js build; and Docker Compose build
 - Docker Compose (`pgvector/pgvector:pg16`, FastAPI backend, Next.js frontend)
 - Vercel-compatible Next.js frontend
 - 12-factor env config via Pydantic Settings
@@ -210,7 +213,7 @@ Backend/
 │   ├── whatsapp.py                ← WhatsApp dispatch
 │   └── ...
 ├── migrations/                    ← 17 SQL migrations (000_init.sql–016_booking_cancel_and_cab_cancelled_fields.sql), 28 tables
-└── tests/                         ← 15 test_*.py suites (198 DB-free unit tests + 50 Postgres/pgvector CI tests)
+└── tests/                         ← 15 test_*.py suites (198 DB-free unit tests at 39% app coverage + 50 Postgres/pgvector CI tests)
 
 frontend/
 ├── src/
@@ -229,8 +232,8 @@ frontend/
 
 | Dimension | Count |
 |---|---|
-| Python modules | **43** |
-| Backend LOC | **27,772** |
+| Python modules | **43** (`46` incl. `__init__.py`) |
+| Backend LOC | **27,689** (`Backend/app/` non-`__init__` modules) |
 | API endpoints | **124** (unique routes) |
 | Database tables | **28** (25 core ORM + `embedded_chunks`, `geocoding_cache`, `schema_migrations`) |
 | DB migrations (raw SQL) | **17** (`000`–`016`) |
@@ -242,6 +245,8 @@ frontend/
 | Promo trigger lifecycle points | **5** |
 | Shop resolution methods | **5** |
 | Test suites | **15** (`198` DB-free unit tests + `50` Postgres/`pgvector` CI integration tests) |
+| Unit statement coverage | **39%** overall `app/` via `pytest-cov` (`74%–99%` on core domain/security modules: `models.py` `99%`, `emailer.py` `94%`, `cab_pricing.py` `93%`, `employee_auth.py` `88%`, `onboarding.py` `83%`, `owner_chat.py` `77%`, `auth.py` `76%`, `cab_booking.py` / `router_gpt.py` `74%`) |
+| CI quality gates | **0** Ruff errors (`Backend/app`, `Backend/tests`, `scripts`), **0** ESLint errors/warnings (`--max-warnings=0`), **0** TypeScript errors, **0** `CRITICAL`/`HIGH`/`WARNING` tenant-scoping findings |
 | External API integrations | **5** (OpenAI, Twilio, Google Maps, Clerk, Resend) |
 
 ---
