@@ -57,6 +57,7 @@ jobs:
             tests/test_phase4_hardening.py \
             tests/test_phase4_routing.py \
             tests/test_phase5_routergpt.py \
+            tests/test_phase5_security.py \
             tests/test_promos.py \
             tests/test_public_booking_api_key.py \
             tests/test_rag_smoke.py \

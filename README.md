@@ -95,7 +95,7 @@ This is a defensible choice, not a default. Most "AI phone agent" demos call GPT
 - **`fuzzy_match_service()`** with strict gender-aware rules ("haircut" matches both Men's and Women's services — `SequenceMatcher` alone fails here, so a keyword-priority override layer was added)
 - **`fuzzy_match_stylist()`** — same approach for staff matching
 - **In-memory `CALL_SESSIONS` dict** keyed by Twilio CallSid, 30-min TTL — trades stateless-restart safety for zero-latency reads during active calls (correct trade for short-lived phone sessions)
-- **Twilio `RequestValidator` signature check** on every webhook
+- **Twilio `RequestValidator` signature check** enabled by default (fail-closed) on every Twilio webhook
 - **Shop resolution** by incoming Twilio "To" number → `shop_phone_numbers` table → tenant context
 - **Post-call:** transcript collected per-turn → `asyncio.create_task()` fires GPT summarization after hangup so TwiML response is never blocked
 
@@ -119,9 +119,10 @@ Every request resolves to a single `ShopContext` dataclass (frozen / immutable) 
 
 **Cross-tenant model:** the `customers` table is global (by email/phone), but `customer_shop_profiles` and `customer_stylist_preferences` isolate per-shop behavior — customers can exist across multiple shops without bleeding preferences.
 
-**RBAC:** `shop_members` table with `OWNER` / `MANAGER` / `EMPLOYEE` roles. Auth splits:
-- **Clerk Bearer JWT** strictly enforced for owners and managers (zero legacy `X-User-Id` or `localStorage` user-ID plumbing)
-- **PIN-hash sessions** (`PyJWT` + `cryptography`) for stylists / employees
+**RBAC & Security Posture:** `shop_members` table with `OWNER` / `MANAGER` / `EMPLOYEE` roles:
+- **Clerk Bearer JWT + RBAC** strictly enforced across `/s/{slug}/owner/*`, `/s/{slug}/stylists/*/pin*`, `POST /shops`, and `GET /users/{user_id}/shops` (zero legacy `X-User-Id` plumbing; legacy unauthenticated `/owner/*` and root PIN routes removed)
+- **Employee portal auth:** salted `bcrypt` PIN hashing (`employee_auth.py`) + `HS256` signed JWTs bound to `shop_id` (with transparent SHA-256 upgrade on login)
+- **Fail-closed gates:** Twilio HMAC signature verification enabled by default, mandatory `X-API-Key` header verification on public booking routes, rate-limited (`<= 5 MB` chunk-bounded, magic-byte-validated) style-image uploads, and HTML-escaped email templates with CRLF header protection
 
 **Audit & Static Verification:** `audit_logs` table records actor, action, target, and JSON metadata for every significant mutation. `python3 -B scripts/check_tenant_scoping.py --strict` passes with `0 CRITICAL / 0 HIGH / 0 WARNING`, and Next.js 16 route protection runs via `frontend/src/proxy.ts` with `0` TypeScript errors and `0` ESLint errors/warnings (`npm run lint -- --max-warnings=0`).
 
@@ -160,11 +161,11 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 | LLM | OpenAI Python SDK (gpt-4o-mini + text-embedding-3-small) | 1.61.0 |
 | Telephony | Twilio SDK (Voice/IVR, SMS, WhatsApp) | 9.2.2 |
 | Token counting | tiktoken | 0.8.0 |
-| Auth/Crypto | PyJWT + cryptography | 2.9.0 / 42.0.5 |
+| Auth/Crypto | PyJWT + cryptography + bcrypt | 2.9.0 / 42.0.5 / 5.1.0 |
 | HTTP client | httpx (async) | 0.27.2 |
 | Email | Resend API | — |
 | Geocoding | Google Maps API + DB cache | — |
-| Testing | pytest + pytest-asyncio (14 test suites: 157 unit + 48 CI DB integration tests) | — |
+| Testing | pytest + pytest-asyncio (15 test suites: 198 unit + 50 CI DB integration tests) | — |
 
 ### Frontend
 
@@ -191,11 +192,12 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 
 ```
 Backend/
-├── app/                           ← 42 Python modules (flat package layout)
-│   ├── main.py                    ← 71 global & router routes (public, health, webhooks, RouterGPT)
-│   ├── routes_scoped.py           ← 66 tenant-scoped routes under /s/{slug}/...
+├── app/                           ← 43 Python modules (flat package layout)
+│   ├── main.py                    ← 53 global & router routes (health, webhooks, onboarding, RouterGPT)
+│   ├── routes_scoped.py           ← 71 tenant-scoped routes under /s/{slug}/... (incl. public_booking.py)
 │   ├── core/                      ← Settings, async DB engine, request context, response helpers
 │   ├── tenancy/                   ← ShopContext + 5 resolution strategies
+│   ├── employee_auth.py           ← Salted bcrypt PIN hashing & HS256 employee JWTs
 │   ├── models.py / cab_models.py / vector_models.py
 │   ├── chat.py                    ← Customer chat
 │   ├── owner_chat.py / owner_actions.py
@@ -208,7 +210,7 @@ Backend/
 │   ├── whatsapp.py                ← WhatsApp dispatch
 │   └── ...
 ├── migrations/                    ← 17 SQL migrations (000_init.sql–016_booking_cancel_and_cab_cancelled_fields.sql), 28 tables
-└── tests/                         ← 14 test_*.py suites (157 DB-free unit tests + 48 Postgres/pgvector CI tests)
+└── tests/                         ← 15 test_*.py suites (198 DB-free unit tests + 50 Postgres/pgvector CI tests)
 
 frontend/
 ├── src/
@@ -227,9 +229,9 @@ frontend/
 
 | Dimension | Count |
 |---|---|
-| Python modules | **42** |
-| Backend LOC | **~28,000** |
-| API endpoints | **137** (unique routes) |
+| Python modules | **43** |
+| Backend LOC | **27,772** |
+| API endpoints | **124** (unique routes) |
 | Database tables | **28** (25 core ORM + `embedded_chunks`, `geocoding_cache`, `schema_migrations`) |
 | DB migrations (raw SQL) | **17** (`000`–`016`) |
 | React components | **19** (`21` files incl. barrel exports) |
@@ -239,7 +241,7 @@ frontend/
 | LLM integration points | **6 distinct workflows** |
 | Promo trigger lifecycle points | **5** |
 | Shop resolution methods | **5** |
-| Test suites | **14** (`157` DB-free unit tests + `48` Postgres/`pgvector` CI integration tests) |
+| Test suites | **15** (`198` DB-free unit tests + `50` Postgres/`pgvector` CI integration tests) |
 | External API integrations | **5** (OpenAI, Twilio, Google Maps, Clerk, Resend) |
 
 ---
