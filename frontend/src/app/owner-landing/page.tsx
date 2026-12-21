@@ -168,7 +168,7 @@ export default function OwnerLandingPage() {
             
             {/* Clerk Authentication */}
             {isLoaded && user ? (
-              <UserButton afterSignOutUrl="/owner-landing" />
+              <UserButton />
             ) : (
               <div className="flex items-center gap-2">
                 <SignInButton mode="modal" forceRedirectUrl="/owner-landing">

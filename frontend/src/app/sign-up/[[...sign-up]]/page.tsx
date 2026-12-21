@@ -107,7 +107,7 @@ function SignUpContent() {
             </h1>
           </div>
           <p className="text-[hsl(215,20%,65%)] text-lg tracking-wide">
-            Create Your Cab Services Platform
+            Multi-Tenant AI Booking Platform
           </p>
           <div className="h-[2px] w-24 mx-auto bg-gradient-to-r from-transparent via-[#a855f7] to-transparent" />
         </div>

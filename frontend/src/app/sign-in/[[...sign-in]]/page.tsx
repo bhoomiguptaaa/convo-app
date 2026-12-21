@@ -152,7 +152,7 @@ function SignInContent() {
           
           {/* Subtitle */}
           <p className="text-gray-400 text-base font-light tracking-wide">
-            AI-Powered Cab Services Platform
+            Multi-Tenant AI Booking Platform
           </p>
           
           {/* Decorative line */}

@@ -18,16 +18,25 @@
 
 import { NextRequest, NextResponse } from "next/server";
 
+// Allow up to 60s for Render free-tier cold starts on serverless deployments
+export const maxDuration = 60;
+
 // Configuration
-const REQUEST_TIMEOUT_MS = 30000; // 30 seconds
+const REQUEST_TIMEOUT_MS = 55000; // 55 seconds
 const DEBUG_LOGGING = process.env.NODE_ENV === "development";
 
 // Get backend URL from environment (server-side only)
-function getBackendUrl(): string {
-  const url = process.env.BACKEND_URL;
-  
-  if (!url) {
-    // In development, provide a helpful error
+function getBackendUrl(): string | null {
+  const rawServerUrl = process.env.BACKEND_URL?.trim();
+  const rawPublicUrl = process.env.NEXT_PUBLIC_API_BASE?.trim();
+  const raw =
+    rawServerUrl ||
+    (rawPublicUrl && /^https?:\/\//i.test(rawPublicUrl) ? rawPublicUrl : "");
+
+  if (!raw) {
+    if (process.env.NODE_ENV === "production") {
+      return null;
+    }
     if (DEBUG_LOGGING) {
       console.warn(
         "⚠️  BACKEND_URL not set. Using default http://127.0.0.1:8000\n" +
@@ -37,12 +46,18 @@ function getBackendUrl(): string {
     // Use 127.0.0.1 to avoid IPv6 resolution issues with localhost
     return "http://127.0.0.1:8000";
   }
-  
-  // Remove trailing slash if present
-  return url.replace(/\/$/, "");
+
+  const withScheme = /^https?:\/\//i.test(raw)
+    ? raw
+    : /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(raw)
+      ? `http://${raw}`
+      : `https://${raw}`;
+
+  // Remove trailing slashes if present
+  return withScheme.replace(/\/+$/, "");
 }
 
-// Headers to skip when forwarding (hop-by-hop headers)
+// Headers to skip when forwarding (hop-by-hop headers and decoded encoding headers)
 const SKIP_HEADERS = new Set([
   "connection",
   "keep-alive",
@@ -54,6 +69,7 @@ const SKIP_HEADERS = new Set([
   "upgrade",
   "host",
   "content-length", // Let fetch recalculate this
+  "content-encoding", // Node fetch decompresses upstream bodies automatically
 ]);
 
 // Logging helper
@@ -88,6 +104,17 @@ async function proxyRequest(
   params: { path: string[] }
 ): Promise<NextResponse> {
   const backendUrl = getBackendUrl();
+  if (!backendUrl) {
+    logProxy("error", "BACKEND_URL environment variable is not configured in production");
+    return NextResponse.json(
+      {
+        error: "Backend Not Configured",
+        detail: "BACKEND_URL environment variable is missing on the frontend server.",
+      },
+      { status: 503 }
+    );
+  }
+
   const path = params.path.join("/");
   
   // Build the target URL with query params
@@ -166,9 +193,11 @@ async function proxyRequest(
       }
     }
     
-    // Return the proxied response
-    const responseBody = await response.arrayBuffer();
-    
+    // Return the proxied response (null body for 204/304/HEAD per Fetch spec)
+    const isBodylessStatus =
+      response.status === 204 || response.status === 304 || request.method === "HEAD";
+    const responseBody = isBodylessStatus ? null : await response.arrayBuffer();
+
     return new NextResponse(responseBody, {
       status: response.status,
       statusText: response.statusText,

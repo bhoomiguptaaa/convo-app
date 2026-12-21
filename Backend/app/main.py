@@ -1283,6 +1283,16 @@ async def list_stylists_with_details(session: AsyncSession, shop_id: int):
     ]
 
 
+@app.get("/")
+async def root():
+    return {
+        "service": "convo-api",
+        "status": "ok",
+        "health": "/health",
+        "docs": "/docs",
+    }
+
+
 @app.get("/health")
 async def healthcheck():
     return {"ok": True}
