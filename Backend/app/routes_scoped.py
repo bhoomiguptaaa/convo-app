@@ -2151,6 +2151,106 @@ async def get_authenticated_stylist(
 
 
 # ────────────────────────────────────────────────────────────────
+# Owner Stylist PIN Management Endpoints (Clerk JWT + OWNER/MANAGER)
+# ────────────────────────────────────────────────────────────────
+
+class SetStylistPinRequest(BaseModel):
+    """Request payload to set or update a stylist's portal PIN."""
+    pin: str = Field(..., pattern=r"^\d{4,8}$", description="4-8 digit numeric PIN")
+
+
+class StylistPinStatusResponse(BaseModel):
+    """Safe stylist PIN status without exposing pin_hash."""
+    stylist_id: int
+    stylist_name: str
+    has_pin: bool
+    pin_set_at: str | None = None
+
+
+async def _fetch_scoped_stylist(
+    session: AsyncSession,
+    stylist_id: int,
+    shop_id: int,
+) -> Stylist:
+    """Load a stylist strictly scoped to shop_id or raise 404."""
+    result = await session.execute(
+        select(Stylist).where(Stylist.id == stylist_id, Stylist.shop_id == shop_id)
+    )
+    stylist = result.scalar_one_or_none()
+    if not stylist:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stylist not found")
+    return stylist
+
+
+@router.post("/stylists/{stylist_id}/pin")
+async def scoped_set_stylist_pin(
+    stylist_id: int,
+    req: SetStylistPinRequest,
+    ctx: ShopContext = Depends(get_shop_context_from_slug),
+    session: AsyncSession = Depends(get_session),
+    user_id: str = Depends(get_current_user_id),
+):
+    """Set or update a stylist's PIN (OWNER/MANAGER only, tenant-scoped)."""
+    await require_owner_or_manager(ctx, user_id, session)
+    stylist = await _fetch_scoped_stylist(session, stylist_id, ctx.shop_id)
+
+    stylist.pin_hash = hash_pin(req.pin)
+    stylist.pin_set_at_utc = datetime.now(timezone.utc)
+    await session.commit()
+
+    return {
+        "success": True,
+        "message": f"PIN set for {stylist.name}",
+        "stylist_id": stylist.id,
+        "has_pin": True,
+        "pin_set_at": stylist.pin_set_at_utc.isoformat(),
+    }
+
+
+@router.delete("/stylists/{stylist_id}/pin")
+async def scoped_remove_stylist_pin(
+    stylist_id: int,
+    ctx: ShopContext = Depends(get_shop_context_from_slug),
+    session: AsyncSession = Depends(get_session),
+    user_id: str = Depends(get_current_user_id),
+):
+    """Remove a stylist's PIN (OWNER/MANAGER only, tenant-scoped)."""
+    await require_owner_or_manager(ctx, user_id, session)
+    stylist = await _fetch_scoped_stylist(session, stylist_id, ctx.shop_id)
+
+    stylist.pin_hash = None
+    stylist.pin_set_at_utc = None
+    await session.commit()
+
+    return {
+        "success": True,
+        "message": f"PIN removed for {stylist.name}",
+        "stylist_id": stylist.id,
+        "has_pin": False,
+        "pin_set_at": None,
+    }
+
+
+@router.get("/stylists/{stylist_id}/pin-status", response_model=StylistPinStatusResponse)
+async def scoped_get_stylist_pin_status(
+    stylist_id: int,
+    ctx: ShopContext = Depends(get_shop_context_from_slug),
+    session: AsyncSession = Depends(get_session),
+    user_id: str = Depends(get_current_user_id),
+):
+    """Check whether a stylist has a PIN configured (OWNER/MANAGER only, never returns pin_hash)."""
+    await require_owner_or_manager(ctx, user_id, session)
+    stylist = await _fetch_scoped_stylist(session, stylist_id, ctx.shop_id)
+
+    return StylistPinStatusResponse(
+        stylist_id=stylist.id,
+        stylist_name=stylist.name,
+        has_pin=stylist.pin_hash is not None,
+        pin_set_at=stylist.pin_set_at_utc.isoformat() if stylist.pin_set_at_utc else None,
+    )
+
+
+# ────────────────────────────────────────────────────────────────
 # Employee Models
 # ────────────────────────────────────────────────────────────────
 

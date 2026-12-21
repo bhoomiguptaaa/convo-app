@@ -5288,77 +5288,8 @@ async def get_stylists_for_login(
     return [{"id": s.id, "name": s.name} for s in stylists]
 
 
-# ────────────────────────────────────────────────────────────────
-# Owner Endpoints for Employee Management
-# ────────────────────────────────────────────────────────────────
-
-class SetPinRequest(BaseModel):
-    pin: str = Field(..., min_length=4, max_length=8)
-
-
-@app.post("/stylists/{stylist_id}/pin")
-async def set_stylist_pin(
-    stylist_id: int,
-    req: SetPinRequest,
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    """Set or update a stylist's PIN (owner action)."""
-    shop = await get_default_shop(session)
-    result = await session.execute(select(Stylist).where(Stylist.id == stylist_id, Stylist.shop_id == ctx.shop_id))
-    stylist = result.scalar_one_or_none()
-    
-    if not stylist:
-        raise HTTPException(status_code=404, detail="Stylist not found")
-    
-    stylist.pin_hash = hash_pin(req.pin)
-    stylist.pin_set_at_utc = datetime.now(timezone.utc)
-    await session.commit()
-    
-    return {"success": True, "message": f"PIN set for {stylist.name}"}
-
-
-@app.delete("/stylists/{stylist_id}/pin")
-async def remove_stylist_pin(
-    stylist_id: int,
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    """Remove a stylist's PIN (owner action)."""
-    shop = await get_default_shop(session)
-    result = await session.execute(select(Stylist).where(Stylist.id == stylist_id, Stylist.shop_id == ctx.shop_id))
-    stylist = result.scalar_one_or_none()
-    
-    if not stylist:
-        raise HTTPException(status_code=404, detail="Stylist not found")
-    
-    stylist.pin_hash = None
-    stylist.pin_set_at_utc = None
-    await session.commit()
-    
-    return {"success": True, "message": f"PIN removed for {stylist.name}"}
-
-
-@app.get("/stylists/{stylist_id}/pin-status")
-async def get_stylist_pin_status(
-    stylist_id: int,
-    session: AsyncSession = Depends(get_session),
-    ctx: ShopContext = Depends(get_shop_context),
-):
-    """Check if a stylist has a PIN set."""
-    shop = await get_default_shop(session)
-    result = await session.execute(select(Stylist).where(Stylist.id == stylist_id, Stylist.shop_id == ctx.shop_id))
-    stylist = result.scalar_one_or_none()
-    
-    if not stylist:
-        raise HTTPException(status_code=404, detail="Stylist not found")
-    
-    return {
-        "stylist_id": stylist_id,
-        "stylist_name": stylist.name,
-        "has_pin": stylist.pin_hash is not None,
-        "pin_set_at": stylist.pin_set_at_utc.isoformat() if stylist.pin_set_at_utc else None,
-    }
+# Legacy unauthenticated /stylists/{stylist_id}/pin* routes removed;
+# use /s/{slug}/stylists/{stylist_id}/pin* with Clerk JWT + OWNER/MANAGER RBAC instead.
 
 
 @app.get("/time-off-requests", response_model=list[TimeOffRequestResponse])

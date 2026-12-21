@@ -1344,3 +1344,140 @@ def test_style_image_upload_hardening(monkeypatch):
         assert limited_resp.status_code == 429
         assert "Retry-After" in limited_resp.headers
     app_main.reset_style_upload_rate_limiter()
+
+
+# ============================================================================
+# 8. Step 6 Scoped Stylist PIN Management & Legacy Root Pin Removal
+# ============================================================================
+
+def test_legacy_root_stylist_pin_routes_removed():
+    from fastapi.routing import APIRoute
+    from app.main import app
+
+    registered = {
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in (route.methods or [])
+    }
+
+    assert ("POST", "/stylists/{stylist_id}/pin") not in registered
+    assert ("DELETE", "/stylists/{stylist_id}/pin") not in registered
+    assert ("GET", "/stylists/{stylist_id}/pin-status") not in registered
+
+    assert ("POST", "/s/{slug}/stylists/{stylist_id}/pin") in registered
+    assert ("DELETE", "/s/{slug}/stylists/{stylist_id}/pin") in registered
+    assert ("GET", "/s/{slug}/stylists/{stylist_id}/pin-status") in registered
+
+
+def test_scoped_stylist_pin_management_enforces_auth_rbac_tenant_and_bcrypt(monkeypatch):
+    from app.main import app
+    from app.models import ShopMember, ShopMemberRole, Stylist
+
+    ctx = _make_shop_context(shop_id=66, slug="studio-66")
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    client = _step5b_client(monkeypatch, session, user_id="owner_66", shop_context=ctx)
+    try:
+        # 1. Unauthenticated requests fail with 401
+        assert client.get("/s/studio-66/stylists/9/pin-status").status_code == 401
+        assert client.post("/s/studio-66/stylists/9/pin", json={"pin": "4829"}).status_code == 401
+        assert client.delete("/s/studio-66/stylists/9/pin").status_code == 401
+
+        # 2. Non-member and EMPLOYEE role rejected with 403 across all three routes
+        for role_member in (
+            None,
+            ShopMember(shop_id=66, user_id="emp_66", role=ShopMemberRole.EMPLOYEE.value),
+        ):
+            role_res = MagicMock()
+            role_res.scalar_one_or_none.return_value = role_member
+            session.execute = AsyncMock(return_value=role_res)
+            uid = role_member.user_id if role_member else "stranger_66"
+            restricted_client = _step5b_client(monkeypatch, session, user_id=uid, shop_context=ctx)
+            headers = {"Authorization": f"Bearer jwt-{uid}"}
+            assert restricted_client.get("/s/studio-66/stylists/9/pin-status", headers=headers).status_code == 403
+            assert restricted_client.post("/s/studio-66/stylists/9/pin", json={"pin": "4829"}, headers=headers).status_code == 403
+            assert restricted_client.delete("/s/studio-66/stylists/9/pin", headers=headers).status_code == 403
+
+        # 3. Cross-tenant / missing stylist returns 404 for both OWNER and MANAGER
+        missing_stylist = MagicMock()
+        missing_stylist.scalar_one_or_none.return_value = None
+        owner_res = MagicMock()
+        owner_res.scalar_one_or_none.return_value = ShopMember(
+            shop_id=66, user_id="owner_66", role=ShopMemberRole.OWNER.value
+        )
+        manager_res = MagicMock()
+        manager_res.scalar_one_or_none.return_value = ShopMember(
+            shop_id=66, user_id="mgr_66", role=ShopMemberRole.MANAGER.value
+        )
+        for uid, role_r in (("owner_66", owner_res), ("mgr_66", manager_res)):
+            c = _step5b_client(monkeypatch, session, user_id=uid, shop_context=ctx)
+            hdr = {"Authorization": f"Bearer jwt-{uid}"}
+            session.execute = AsyncMock(side_effect=[role_r, missing_stylist])
+            assert c.get("/s/studio-66/stylists/999/pin-status", headers=hdr).status_code == 404
+            session.execute = AsyncMock(side_effect=[role_r, missing_stylist])
+            assert c.post("/s/studio-66/stylists/999/pin", json={"pin": "4829"}, headers=hdr).status_code == 404
+            session.execute = AsyncMock(side_effect=[role_r, missing_stylist])
+            assert c.delete("/s/studio-66/stylists/999/pin", headers=hdr).status_code == 404
+
+        # Re-bind owner client for PIN lifecycle validation
+        client = _step5b_client(monkeypatch, session, user_id="owner_66", shop_context=ctx)
+        owner_headers = {"Authorization": "Bearer jwt-owner_66"}
+
+        # 4. Invalid PIN formats rejected with 422 before hitting DB
+        for bad_pin in ("123", "123456789", "abcd", "12 3"):
+            assert client.post("/s/studio-66/stylists/9/pin", json={"pin": bad_pin}, headers=owner_headers).status_code == 422
+
+        # 5. Valid POST stores salted bcrypt hash (never plaintext/SHA-256), GET omits pin_hash, DELETE clears PIN
+        stylist = Stylist(id=9, shop_id=66, name="Alex", active=True, pin_hash=None, pin_set_at_utc=None)
+        stylist_res = MagicMock()
+        stylist_res.scalar_one_or_none.return_value = stylist
+
+        session.execute = AsyncMock(side_effect=[owner_res, stylist_res])
+        set_resp = client.post("/s/studio-66/stylists/9/pin", json={"pin": "4829"}, headers=owner_headers)
+        assert set_resp.status_code == 200
+        set_body = set_resp.json()
+        assert "pin_hash" not in set_body
+        assert set_body["has_pin"] is True
+        assert set_body["pin_set_at"] is not None
+        assert session.commit.await_count == 1
+        assert stylist.pin_hash is not None
+        assert stylist.pin_hash != "4829"
+        assert employee_auth.is_bcrypt_hash(stylist.pin_hash)
+        assert not employee_auth.is_legacy_sha256_hash(stylist.pin_hash)
+        assert verify_pin("4829", stylist.pin_hash) is True
+
+        session.execute = AsyncMock(side_effect=[owner_res, stylist_res])
+        status_resp = client.get("/s/studio-66/stylists/9/pin-status", headers=owner_headers)
+        assert status_resp.status_code == 200
+        status_body = status_resp.json()
+        assert "pin_hash" not in status_body
+        assert status_body == {
+            "stylist_id": 9,
+            "stylist_name": "Alex",
+            "has_pin": True,
+            "pin_set_at": stylist.pin_set_at_utc.isoformat(),
+        }
+
+        session.execute = AsyncMock(side_effect=[owner_res, stylist_res])
+        del_resp = client.delete("/s/studio-66/stylists/9/pin", headers=owner_headers)
+        assert del_resp.status_code == 200
+        del_body = del_resp.json()
+        assert "pin_hash" not in del_body
+        assert del_body["has_pin"] is False
+        assert del_body["pin_set_at"] is None
+        assert stylist.pin_hash is None
+        assert stylist.pin_set_at_utc is None
+        assert session.commit.await_count == 2
+
+        session.execute = AsyncMock(side_effect=[owner_res, stylist_res])
+        cleared_status_resp = client.get("/s/studio-66/stylists/9/pin-status", headers=owner_headers)
+        assert cleared_status_resp.status_code == 200
+        assert cleared_status_resp.json() == {
+            "stylist_id": 9,
+            "stylist_name": "Alex",
+            "has_pin": False,
+            "pin_set_at": None,
+        }
+    finally:
+        app.dependency_overrides.clear()
