@@ -679,7 +679,7 @@ async def enhanced_ask_with_citations(
             sources=[],
             has_sufficient_evidence=False,
             query=question,
-            total_chunks_retrieved=0,
+            chunks_retrieved=0,
             chunks_above_threshold=0,
         )
         return empty_response, empty_metrics
@@ -719,8 +719,29 @@ async def enhanced_ask_with_citations(
     metrics.query_rewrite_ms = rewrite_ms
     
     # Step 2: Embed the search query
+    from .openai_fallback import OPENAI_UNAVAILABLE_ASK_REPLY, is_openai_quota_or_auth_error
+
     embed_start = time.time()
-    query_embedding = await embed_single(search_query)
+    try:
+        query_embedding = await embed_single(search_query)
+    except Exception as e:
+        if is_openai_quota_or_auth_error(e):
+            logger.warning("OpenAI unavailable during enhanced RAG embedding (%s)", type(e).__name__)
+            metrics.embedding_ms = (time.time() - embed_start) * 1000
+            metrics.has_sufficient_evidence = False
+            metrics.total_ms = (time.time() - start_time) * 1000
+            return (
+                RAGResponse(
+                    answer=OPENAI_UNAVAILABLE_ASK_REPLY,
+                    sources=[],
+                    has_sufficient_evidence=False,
+                    query=question,
+                    chunks_retrieved=0,
+                    chunks_above_threshold=0,
+                ),
+                metrics,
+            )
+        raise
     metrics.embedding_ms = (time.time() - embed_start) * 1000
     
     # Step 3: Hybrid retrieval

@@ -29,12 +29,18 @@ import {
   type OwnerNavSection,
 } from "@/components/owner";
 import { Badge, Button, Card, Input, LinkButton } from "@/components/ui";
+import type { ServiceBooking } from "@/hooks/useOwnerServiceBookings";
 import type {
   AIInsights,
   CustomerProfile,
   OwnerMessage,
   ScheduleBooking,
 } from "@/lib/owner-types";
+import {
+  buildIcsContent,
+  downloadIcsFile,
+  parseBookingDateTime,
+} from "@/lib/ics";
 import { formatMoney } from "@/lib/owner-utils";
 import { addDaysToDateString } from "@/lib/timezone";
 import {
@@ -137,6 +143,71 @@ export default function DemoOwnerDashboardPage() {
     setDemoNotice(customMessage || READ_ONLY_MSG);
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = setTimeout(() => setDemoNotice(null), 4500);
+  };
+
+  const handleDownloadScheduleIcs = (booking: ScheduleBooking) => {
+    const startUtc = parseBookingDateTime(
+      booking.start_time,
+      demoSchedule.date,
+      DEMO_SHOP_TIMEZONE
+    );
+    const endUtc = parseBookingDateTime(
+      booking.end_time,
+      demoSchedule.date,
+      DEMO_SHOP_TIMEZONE
+    );
+    const serviceLabel = booking.secondary_service_name
+      ? `${booking.service_name} + ${booking.secondary_service_name}`
+      : booking.service_name;
+    const descriptionParts = [
+      `Appointment at ${DEMO_SHOP_INFO.name}`,
+      `Service: ${serviceLabel}`,
+      `Stylist: ${booking.stylist_name}`,
+      `Customer: ${booking.customer_name || "Guest"}`,
+    ];
+    if (booking.preferred_style_text) {
+      descriptionParts.push(`Style note: ${booking.preferred_style_text}`);
+    }
+    const content = buildIcsContent({
+      uid: `${booking.id}@${DEMO_SHOP_INFO.slug}.convo.app`,
+      startUtc,
+      endUtc,
+      summary: `${serviceLabel} with ${booking.stylist_name}`,
+      description: descriptionParts.join("\n"),
+      location: DEMO_SHOP_INFO.name,
+      status: booking.status === "HOLD" ? "TENTATIVE" : "CONFIRMED",
+    });
+    downloadIcsFile(`${DEMO_SHOP_INFO.slug}-${booking.id}.ics`, content);
+  };
+
+  const handleDownloadServiceBookingIcs = (booking: ServiceBooking) => {
+    const startUtc = parseBookingDateTime(
+      booking.start_time,
+      demoSchedule.date,
+      DEMO_SHOP_TIMEZONE
+    );
+    const endUtc = parseBookingDateTime(
+      booking.end_time,
+      demoSchedule.date,
+      DEMO_SHOP_TIMEZONE
+    );
+    const serviceLabel = modalService?.name || "Salon Appointment";
+    const description = [
+      `Appointment at ${DEMO_SHOP_INFO.name}`,
+      `Service: ${serviceLabel}`,
+      `Stylist: ${booking.stylist_name}`,
+      `Customer: ${booking.customer_name || "Guest"}`,
+    ].join("\n");
+    const content = buildIcsContent({
+      uid: `${booking.id}@${DEMO_SHOP_INFO.slug}.convo.app`,
+      startUtc,
+      endUtc,
+      summary: `${serviceLabel} with ${booking.stylist_name}`,
+      description,
+      location: DEMO_SHOP_INFO.name,
+      status: booking.status === "HOLD" ? "TENTATIVE" : "CONFIRMED",
+    });
+    downloadIcsFile(`${DEMO_SHOP_INFO.slug}-${booking.id}.ics`, content);
   };
 
   const quickActions = [
@@ -400,6 +471,7 @@ export default function DemoOwnerDashboardPage() {
               }
               onStyleFilterChange={setStyleFilter}
               onSelectBooking={setSelectedBooking}
+              onDownloadIcs={handleDownloadScheduleIcs}
               onReschedule={() => showReadOnlyToast()}
               onCancel={() => showReadOnlyToast()}
             />
@@ -445,6 +517,7 @@ export default function DemoOwnerDashboardPage() {
             onNextDay={() => setScheduleDate((d) => addDaysToDateString(d, 1))}
             onStyleFilterChange={setStyleFilter}
             onSelectBooking={setSelectedBooking}
+            onDownloadIcs={handleDownloadScheduleIcs}
             onReschedule={() => showReadOnlyToast()}
             onCancel={() => showReadOnlyToast()}
           />
@@ -726,6 +799,7 @@ export default function DemoOwnerDashboardPage() {
         bookings={modalBookings}
         loading={false}
         shopTimezone={DEMO_SHOP_TIMEZONE}
+        onDownloadIcs={handleDownloadServiceBookingIcs}
         onClose={() => setModalServiceId(null)}
       />
 

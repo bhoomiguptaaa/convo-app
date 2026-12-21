@@ -428,7 +428,13 @@ async def generate_grounded_answer(
     """
     if not context or not chunks_used:
         return "I don't have any relevant records to answer this question.", False
-    
+
+    from .openai_fallback import OPENAI_UNAVAILABLE_ASK_REPLY, is_openai_quota_or_auth_error
+
+    if not settings.openai_api_key:
+        logger.warning("OpenAI API key not configured; returning fallback RAG answer")
+        return OPENAI_UNAVAILABLE_ASK_REPLY, False
+
     client = AsyncOpenAI(api_key=settings.openai_api_key)
     
     system_prompt = RAG_SYSTEM_PROMPT.format(context=context)
@@ -482,6 +488,9 @@ async def generate_grounded_answer(
         return answer.strip(), has_citations
         
     except Exception as e:
+        if is_openai_quota_or_auth_error(e):
+            logger.warning("OpenAI unavailable during RAG generation (%s)", type(e).__name__)
+            return OPENAI_UNAVAILABLE_ASK_REPLY, False
         logger.exception(f"Error generating RAG answer: {e}")
         return "I encountered an error while processing your question. Please try again.", False
 
@@ -546,23 +555,38 @@ async def ask_with_citations(
             sources=[],
             has_sufficient_evidence=False,
             query=question,
-            total_chunks_retrieved=0,
+            chunks_retrieved=0,
             chunks_above_threshold=0,
         )
     
     # Step 1: Retrieve chunks
-    all_chunks = await search_chunks_with_filters(
-        session=session,
-        shop_id=shop_id,
-        query=question,
-        limit=limit,
-        min_similarity=0.0,  # Get all, filter in-memory for stats
-        source_types=source_types,
-        date_from=date_from,
-        date_to=date_to,
-        stylist_id=stylist_id,
-        customer_id=customer_id,
-    )
+    from .openai_fallback import OPENAI_UNAVAILABLE_ASK_REPLY, is_openai_quota_or_auth_error
+
+    try:
+        all_chunks = await search_chunks_with_filters(
+            session=session,
+            shop_id=shop_id,
+            query=question,
+            limit=limit,
+            min_similarity=0.0,  # Get all, filter in-memory for stats
+            source_types=source_types,
+            date_from=date_from,
+            date_to=date_to,
+            stylist_id=stylist_id,
+            customer_id=customer_id,
+        )
+    except Exception as e:
+        if is_openai_quota_or_auth_error(e):
+            logger.warning("OpenAI unavailable during RAG retrieval (%s)", type(e).__name__)
+            return RAGResponse(
+                answer=OPENAI_UNAVAILABLE_ASK_REPLY,
+                sources=[],
+                has_sufficient_evidence=False,
+                query=question,
+                chunks_retrieved=0,
+                chunks_above_threshold=0,
+            )
+        raise
     
     # Step 2: Filter by threshold
     chunks_above_threshold = [c for c in all_chunks if c.similarity >= min_similarity]

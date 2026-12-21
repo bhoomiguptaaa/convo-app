@@ -37,6 +37,7 @@ interface ScheduleGridProps {
   onNextDay: () => void;
   onStyleFilterChange: (filter: string) => void;
   onSelectBooking: (booking: ScheduleBooking | null) => void;
+  onDownloadIcs?: (booking: ScheduleBooking) => void;
   onReschedule: (
     bookingId: string,
     stylistId: number,
@@ -59,6 +60,7 @@ export function ScheduleGrid({
   onNextDay,
   onStyleFilterChange,
   onSelectBooking,
+  onDownloadIcs,
   onReschedule,
   onCancel,
 }: ScheduleGridProps) {
@@ -162,6 +164,19 @@ export function ScheduleGrid({
                   No preferred style saved for this booking.
                 </p>
               )}
+            {onDownloadIcs && (
+              <div className="mt-5 pt-4 border-t border-slate-800/90 flex justify-end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onDownloadIcs(selectedBooking)}
+                >
+                  <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add to Calendar (.ics)</span>
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       )}

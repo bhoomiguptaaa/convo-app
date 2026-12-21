@@ -43,6 +43,7 @@ import {
   normalizeTimeZone,
   toUtcIsoFromShopDateTime,
 } from "@/lib/timezone";
+import { buildIcsContent, downloadIcsFile } from "@/lib/ics";
 
 type Role = "user" | "assistant" | "system";
 
@@ -1929,6 +1930,59 @@ function ChatPageContent() {
     }
   }
 
+  async function handleDownloadCalendarIcs(opts: {
+    bookingId: string;
+    summary: string;
+    description: string;
+    startTimeIso: string;
+    endTimeIso: string;
+    proofEmail?: string | null;
+    proofPhone?: string | null;
+    status?: "CONFIRMED" | "TENTATIVE";
+  }) {
+    const slug = shopInfo?.slug ?? resolvedShopSlug ?? DEFAULT_SHOP_SLUG;
+    const email = (opts.proofEmail || customerEmail || "").trim();
+    const phone = (opts.proofPhone || customerPhone || "").trim();
+    const filename = `${slug}-${opts.bookingId}.ics`;
+
+    if (opts.bookingId && slug && (email || phone)) {
+      try {
+        const url = buildApiUrl(
+          `/s/${encodeURIComponent(slug)}/bookings/${encodeURIComponent(opts.bookingId)}/calendar.ics`
+        );
+        if (email) url.searchParams.set("email", email);
+        else if (phone) url.searchParams.set("phone", phone);
+
+        const res = await fetch(url.toString(), { headers: getShopHeaders() });
+        if (res.ok) {
+          const text = await res.text();
+          if (text.includes("BEGIN:VCALENDAR")) {
+            downloadIcsFile(filename, text);
+            return;
+          }
+        }
+      } catch {
+        // Fall through to deterministic RFC 5545 client generation when offline.
+      }
+    }
+
+    const startUtc = new Date(opts.startTimeIso);
+    const endUtc = new Date(opts.endTimeIso);
+    if (Number.isNaN(startUtc.getTime()) || Number.isNaN(endUtc.getTime())) {
+      return;
+    }
+    const content = buildIcsContent({
+      uid: `${opts.bookingId || "booking"}@${slug}.convo.app`,
+      startUtc,
+      endUtc,
+      summary: opts.summary,
+      description: opts.description,
+      location: shopInfo?.name || "Salon Studio",
+      status: opts.status ?? "CONFIRMED",
+    });
+    downloadIcsFile(filename, content);
+  }
+
   async function trackBookings(overrideIdentity?: string) {
     const identity = (overrideIdentity || trackIdentity || trackEmail || customerEmail).trim();
     if (!identity) {
@@ -2155,6 +2209,30 @@ function ChatPageContent() {
                 </span>
               </div>
             </div>
+
+            {hold?.booking_id && selectedSlot && (
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={() =>
+                  handleDownloadCalendarIcs({
+                    bookingId: hold.booking_id,
+                    summary: `${combinedServiceLabel || "Appointment"} with ${selectedSlot.stylist_name}`,
+                    description: `Appointment at ${shopInfo?.name || "Studio"} for ${customerName || "Guest"}`,
+                    startTimeIso: selectedSlot.start_time,
+                    endTimeIso: selectedSlot.end_time,
+                    proofEmail: customerEmail,
+                    proofPhone: customerPhone,
+                    status: "CONFIRMED",
+                  })
+                }
+                className="w-full mb-2.5"
+              >
+                <Calendar className="w-4 h-4" aria-hidden="true" />
+                <span>Add to Calendar (.ics)</span>
+              </Button>
+            )}
 
             <Button
               type="button"
@@ -2869,6 +2947,29 @@ function ChatPageContent() {
                     {confirmLoading ? "Confirming..." : "Confirm booking"}
                   </Button>
                 )}
+                {hold && confirmed && selectedSlot && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    onClick={() =>
+                      handleDownloadCalendarIcs({
+                        bookingId: hold.booking_id,
+                        summary: `${combinedServiceLabel || "Appointment"} with ${selectedSlot.stylist_name}`,
+                        description: `Appointment at ${shopInfo?.name || "Studio"} for ${customerName || "Guest"}`,
+                        startTimeIso: selectedSlot.start_time,
+                        endTimeIso: selectedSlot.end_time,
+                        proofEmail: customerEmail,
+                        proofPhone: customerPhone,
+                        status: "CONFIRMED",
+                      })
+                    }
+                    className="w-full"
+                  >
+                    <Calendar className="w-4 h-4" aria-hidden="true" />
+                    <span>Add to Calendar (.ics)</span>
+                  </Button>
+                )}
               </Card>
             )}
 
@@ -3028,20 +3129,54 @@ function ChatPageContent() {
                         )}
                       </div>
 
-                      {hasStyle && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setSelectedTrackBooking(b);
-                          }}
-                          className="mt-4"
-                        >
-                          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                          View preferred style
-                        </Button>
+                      {(hasStyle ||
+                        b.status === "CONFIRMED" ||
+                        b.status === "HOLD") && (
+                        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                          {(b.status === "CONFIRMED" || b.status === "HOLD") && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                const svcLabel = b.secondary_service_name
+                                  ? `${b.service_name} + ${b.secondary_service_name}`
+                                  : b.service_name;
+                                handleDownloadCalendarIcs({
+                                  bookingId: b.booking_id,
+                                  summary: `${svcLabel} with ${b.stylist_name}`,
+                                  description: `Appointment at ${shopInfo?.name || "Studio"} for ${b.customer_name || "Guest"}`,
+                                  startTimeIso: b.start_time,
+                                  endTimeIso: b.end_time,
+                                  proofEmail: b.customer_email || customerEmail || trackIdentity,
+                                  proofPhone: b.customer_phone || customerPhone || trackIdentity,
+                                  status:
+                                    b.status === "CONFIRMED"
+                                      ? "CONFIRMED"
+                                      : "TENTATIVE",
+                                });
+                              }}
+                            >
+                              <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Add to Calendar (.ics)</span>
+                            </Button>
+                          )}
+                          {hasStyle && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setSelectedTrackBooking(b);
+                              }}
+                            >
+                              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                              View preferred style
+                            </Button>
+                          )}
+                        </div>
                       )}
                     </div>
                   );

@@ -24,6 +24,7 @@ Usage:
     POST /s/demo-salon/public/booking/confirm -> Confirm booking
 """
 
+import hmac
 import json
 import logging
 import os
@@ -33,7 +34,7 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import APIRouter, Depends, Form, Header, HTTPException, Path, Query, Request, status
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, Path, Query, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +44,7 @@ from .auth import (
     AUDIT_OWNER_CHAT,
     get_current_user_id,
     get_optional_user_id,
+    get_shop_member,
     log_audit,
     require_owner_or_manager,
 )
@@ -85,6 +87,7 @@ from .employee_auth import (
     verify_employee_token,
     verify_pin,
 )
+from .ics_utils import build_ics_event, sanitize_ics_filename
 from .models import (
     AppointmentStatus,
     Booking,
@@ -94,6 +97,8 @@ from .models import (
     CustomerServicePreference,
     CustomerStylistPreference,
     Service,
+    Shop,
+    ShopMemberRole,
     Stylist,
     StylistSpecialty,
     TimeOffBlock,
@@ -1112,6 +1117,7 @@ class AIInsightsResponse(BaseModel):
     insights: list[Insight]
     recommendations: list[Recommendation]
     questions_for_owner: list[str]
+    source: str = "openai"
 
 
 class BusinessContext(BaseModel):
@@ -1144,17 +1150,33 @@ async def scoped_analytics_insights(
     user_id: str = Depends(get_current_user_id),
 ):
     """Generate tenant-scoped AI analytics insights for a shop (OWNER/MANAGER only)."""
+    from .openai_fallback import (
+        build_deterministic_analytics_insights,
+        is_openai_quota_or_auth_error,
+    )
+
     await require_owner_or_manager(ctx, user_id, session)
 
-    if not settings.openai_api_key:
-        raise HTTPException(status_code=500, detail="OpenAI API key not configured")
-
     shop_summary = await _compute_shop_analytics_summary(session, ctx.shop_id)
+    summary_dump = shop_summary.model_dump()
+
+    def _deterministic_response() -> AIInsightsResponse:
+        return AIInsightsResponse(
+            **build_deterministic_analytics_insights(
+                analytics=req.analytics,
+                db_summary=summary_dump,
+            )
+        )
+
+    if not settings.openai_api_key:
+        logger.info("OpenAI API key missing for shop_id=%s; serving deterministic analytics insights", ctx.shop_id)
+        return _deterministic_response()
+
     scoped_analytics = {
         **(req.analytics or {}),
         "shop_id": ctx.shop_id,
         "shop_slug": ctx.shop_slug,
-        "authoritative_shop_summary": shop_summary.model_dump(),
+        "authoritative_shop_summary": summary_dump,
     }
 
     system_prompt = """You are an AI business analyst for a small service business.
@@ -1238,16 +1260,31 @@ Return JSON in this EXACT shape:
                 insights=[Insight(**i) for i in parsed.get("insights", [])],
                 recommendations=[Recommendation(**r) for r in parsed.get("recommendations", [])],
                 questions_for_owner=parsed.get("questions_for_owner", []),
+                source="openai",
             )
     except httpx.HTTPStatusError as e:
-        logger.error(f"OpenAI API error for shop_id={ctx.shop_id}: {e}")
-        raise HTTPException(status_code=500, detail=f"AI service error: {e.response.text}") from e
-    except json.JSONDecodeError as e:
-        logger.error(f"Failed to parse AI response for shop_id={ctx.shop_id}: {e}")
-        raise HTTPException(status_code=500, detail="Failed to parse AI response") from e
+        if is_openai_quota_or_auth_error(e):
+            logger.warning(
+                "OpenAI unavailable during insights for shop_id=%s (HTTP %s); returning deterministic fallback",
+                ctx.shop_id,
+                e.response.status_code if e.response else "unknown",
+            )
+            return _deterministic_response()
+        logger.warning("OpenAI HTTP error during insights for shop_id=%s", ctx.shop_id)
+        raise HTTPException(status_code=502, detail="AI insights service temporarily unavailable") from e
+    except json.JSONDecodeError:
+        logger.warning("Failed to parse AI insights response for shop_id=%s; returning deterministic fallback", ctx.shop_id)
+        return _deterministic_response()
     except Exception as e:
-        logger.error(f"Insights generation error for shop_id={ctx.shop_id}: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        if is_openai_quota_or_auth_error(e):
+            logger.warning(
+                "OpenAI unavailable during insights for shop_id=%s (%s); returning deterministic fallback",
+                ctx.shop_id,
+                type(e).__name__,
+            )
+            return _deterministic_response()
+        logger.warning("Insights generation error for shop_id=%s (%s)", ctx.shop_id, type(e).__name__)
+        raise HTTPException(status_code=500, detail="Failed to generate analytics insights") from e
 
 
 # ────────────────────────────────────────────────────────────────
@@ -1588,6 +1625,137 @@ async def scoped_cancel_booking(
     await session.commit()
     
     return {"status": "cancelled", "booking_id": str(booking.id)}
+
+
+@router.get("/bookings/{booking_id}/calendar.ics")
+async def scoped_booking_calendar_ics(
+    booking_id: uuid.UUID,
+    email: str | None = Query(
+        default=None,
+        description="Customer email proof matching the booking",
+    ),
+    phone: str | None = Query(
+        default=None,
+        description="Customer phone proof matching the booking",
+    ),
+    ctx: ShopContext = Depends(get_shop_context_from_slug),
+    session: AsyncSession = Depends(get_session),
+    user_id: str | None = Depends(get_optional_user_id),
+):
+    """Return a tenant-scoped RFC 5545 .ics calendar invite for a salon booking."""
+    is_owner_or_manager = False
+    if user_id:
+        member = await get_shop_member(session, ctx.shop_id, user_id)
+        is_owner_or_manager = (
+            member is not None
+            and member.role in (ShopMemberRole.OWNER, ShopMemberRole.MANAGER)
+        )
+
+    has_guest_proof = bool((email and email.strip()) or (phone and phone.strip()))
+    if not is_owner_or_manager and not has_guest_proof:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Booking email, phone, or owner authentication required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    secondary_service_alias = aliased(Service)
+    result = await session.execute(
+        select(Booking, Service, secondary_service_alias, Stylist, Shop)
+        .join(Service, and_(Service.id == Booking.service_id, Service.shop_id == ctx.shop_id))
+        .outerjoin(
+            secondary_service_alias,
+            and_(
+                secondary_service_alias.id == Booking.secondary_service_id,
+                secondary_service_alias.shop_id == ctx.shop_id,
+            ),
+        )
+        .join(Stylist, and_(Stylist.id == Booking.stylist_id, Stylist.shop_id == ctx.shop_id))
+        .outerjoin(Shop, Shop.id == Booking.shop_id)
+        .where(Booking.id == booking_id, Booking.shop_id == ctx.shop_id)
+    )
+    row = result.first()
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Booking not found",
+        )
+
+    booking, service, secondary_service, stylist, shop = row
+
+    if not is_owner_or_manager:
+        email_ok = False
+        if email and booking.customer_email:
+            provided_email = normalize_email(email) or ""
+            stored_email = normalize_email(booking.customer_email) or ""
+            email_ok = bool(
+                provided_email
+                and stored_email
+                and hmac.compare_digest(provided_email, stored_email)
+            )
+
+        phone_ok = False
+        if phone and booking.customer_phone:
+            provided_phone = normalize_phone(phone) or ""
+            stored_phone = normalize_phone(booking.customer_phone) or ""
+            phone_ok = bool(
+                provided_phone
+                and stored_phone
+                and hmac.compare_digest(provided_phone, stored_phone)
+            )
+
+        if not (email_ok or phone_ok):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Booking not found",
+            )
+
+    if booking.status not in (BookingStatus.CONFIRMED, BookingStatus.HOLD):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Calendar invite is only available for active bookings",
+        )
+
+    service_label = (
+        f"{service.name} + {secondary_service.name}"
+        if secondary_service
+        else service.name
+    )
+    customer_name = booking.customer_name or "Guest"
+    shop_display = (shop.name if shop else None) or ctx.shop_name or "Convo Studio"
+    location = (shop.address if shop and shop.address else None) or shop_display
+    description_parts = [
+        f"Appointment at {shop_display}",
+        f"Service: {service_label}",
+        f"Stylist: {stylist.name}",
+        f"Customer: {customer_name}",
+    ]
+    if booking.preferred_style_text:
+        description_parts.append(f"Style note: {booking.preferred_style_text}")
+
+    ics_status = (
+        "CONFIRMED" if booking.status == BookingStatus.CONFIRMED else "TENTATIVE"
+    )
+    ics = build_ics_event(
+        uid=f"{booking.id}@{ctx.shop_slug or 'convo'}.convo.app",
+        start_at=booking.start_at_utc,
+        end_at=booking.end_at_utc,
+        summary=f"{service_label} with {stylist.name}",
+        description="\n".join(description_parts),
+        location=location,
+        status=ics_status,
+    )
+    filename = sanitize_ics_filename(
+        f"{ctx.shop_slug or 'booking'}-{booking.id}.ics"
+    )
+    return Response(
+        content=ics,
+        media_type="text/calendar; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 # ────────────────────────────────────────────────────────────────
@@ -2111,6 +2279,18 @@ async def scoped_ask_with_rag(
     except HTTPException:
         raise
     except Exception as e:
+        from .openai_fallback import OPENAI_UNAVAILABLE_ASK_REPLY, is_openai_quota_or_auth_error
+
+        if is_openai_quota_or_auth_error(e):
+            logger.warning("OpenAI unavailable during scoped ask for shop_id=%s", ctx.shop_id)
+            return AskResponse(
+                answer=OPENAI_UNAVAILABLE_ASK_REPLY,
+                sources=[],
+                has_sufficient_evidence=False,
+                query=payload.question,
+                chunks_retrieved=0,
+                chunks_above_threshold=0,
+            )
         logger.exception(f"Scoped RAG error for shop_id={ctx.shop_id}: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to generate answer") from e
 
@@ -2175,6 +2355,21 @@ async def scoped_enhanced_ask_with_rag(
     except HTTPException:
         raise
     except Exception as e:
+        from .openai_fallback import OPENAI_UNAVAILABLE_ASK_REPLY, is_openai_quota_or_auth_error
+
+        if is_openai_quota_or_auth_error(e):
+            logger.warning("OpenAI unavailable during scoped enhanced ask for shop_id=%s", ctx.shop_id)
+            return ScopedEnhancedAskResponse(
+                answer=OPENAI_UNAVAILABLE_ASK_REPLY,
+                sources=[],
+                has_sufficient_evidence=False,
+                query=payload.question,
+                chunks_retrieved=0,
+                chunks_above_threshold=0,
+                rewritten_query=None,
+                cache_hit=False,
+                latency_ms={},
+            )
         logger.exception(f"Scoped enhanced RAG error for shop_id={ctx.shop_id}: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to generate answer") from e
 

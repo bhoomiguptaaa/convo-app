@@ -2,6 +2,7 @@
 AI Chat module using GPT-4o-mini for conversational appointment booking.
 """
 import json
+import logging
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -15,8 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .core.config import get_settings
 from .customer_memory import get_customer_context
 from .models import Service, Stylist, StylistSpecialty
+from .openai_fallback import (
+    OPENAI_UNAVAILABLE_GUEST_BOOKING_REPLY,
+    is_openai_quota_or_auth_error,
+)
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 def get_local_now() -> datetime:
@@ -550,6 +556,25 @@ async def get_stylists_context(session: AsyncSession, shop_id: int) -> str:
     return "\n".join(lines)
 
 
+def _guest_offline_fallback(stage: str) -> ChatResponse:
+    """Return a guided booking response when live LLM generation is unavailable."""
+    action = (
+        {"type": "show_services", "params": {}}
+        if stage in {"WELCOME", "CAPTURE_EMAIL", "SELECT_SERVICE"}
+        else None
+    )
+    chips = (
+        ["Show services", "Book today"]
+        if stage in {"WELCOME", "CAPTURE_EMAIL", "SELECT_SERVICE"}
+        else ["Show services", "Today", "Tomorrow"]
+    )
+    return ChatResponse(
+        reply=OPENAI_UNAVAILABLE_GUEST_BOOKING_REPLY,
+        action=action,
+        chips=chips,
+    )
+
+
 async def chat_with_ai(
     messages: list[ChatMessage],
     session: AsyncSession,
@@ -557,15 +582,6 @@ async def chat_with_ai(
     shop_id: int = 1,  # Phase 3: Required shop_id for tenant isolation
 ) -> ChatResponse:
     """Process chat messages and return AI response with optional actions."""
-    
-    if not settings.openai_api_key:
-        return ChatResponse(
-            reply="I'm sorry, but the AI assistant is not configured. Please contact support.",
-            action=None
-        )
-    
-    client = AsyncOpenAI(api_key=settings.openai_api_key)
-
     stage = normalize_stage(context.get("stage") if context else None)
     selected_service = context.get("selected_service") if context else None
 
@@ -860,11 +876,17 @@ async def chat_with_ai(
                 profile_lines.append(f"- Last stylist: {customer_context['last_stylist']}")
             system_prompt += "\n\n" + "\n".join(profile_lines)
     
+    if not settings.openai_api_key:
+        logger.info("OpenAI API key not configured for shop_id=%s; using guided booking fallback", shop_id)
+        return _guest_offline_fallback(stage)
+
+    client = AsyncOpenAI(api_key=settings.openai_api_key)
+
     # Build messages for OpenAI
     openai_messages = [{"role": "system", "content": system_prompt}]
     for msg in messages:
         openai_messages.append({"role": msg.role, "content": msg.content})
-    
+
     try:
         response = await client.chat.completions.create(
             model="gpt-4o-mini",
@@ -908,10 +930,19 @@ async def chat_with_ai(
         return ChatResponse(reply=reply, action=action, chips=chips)
         
     except Exception as e:
-        import traceback
-        print(f"OpenAI API Error: {e}")
-        traceback.print_exc()
+        if is_openai_quota_or_auth_error(e):
+            logger.warning(
+                "OpenAI unavailable in chat_with_ai (shop_id=%s, %s); returning guided fallback",
+                shop_id,
+                type(e).__name__,
+            )
+            return _guest_offline_fallback(stage)
+        logger.warning(
+            "OpenAI error in chat_with_ai (shop_id=%s, %s)",
+            shop_id,
+            type(e).__name__,
+        )
         return ChatResponse(
             reply="I'm having trouble processing your request. Please try again.",
-            action=None
+            action=None,
         )

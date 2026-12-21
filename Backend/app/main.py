@@ -35,6 +35,7 @@ from .emailer import (
     sanitize_email_header,
     send_booking_email_with_ics,
 )
+from .ics_utils import build_ics_event, sanitize_ics_filename
 from .sms import send_sms
 from .voice import router as voice_router
 from .public_booking import router as public_booking_router
@@ -141,51 +142,6 @@ def get_local_tz_offset_minutes() -> int:
     return int(offset.total_seconds() / 60)
 
 
-def format_utc_timestamp(value: datetime) -> str:
-    """Format datetime as UTC timestamp for iCalendar (RFC 5545)."""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    else:
-        value = value.astimezone(timezone.utc)
-    return value.strftime("%Y%m%dT%H%M%SZ")
-
-
-def escape_ical_text(value: str) -> str:
-    return (
-        value.replace("\\", "\\\\")
-        .replace(";", "\\;")
-        .replace(",", "\\,")
-        .replace("\n", "\\n")
-    )
-
-
-def build_ics_event(
-    uid: str,
-    start_at: datetime,
-    end_at: datetime,
-    summary: str,
-    description: str,
-    location: str,
-) -> str:
-    dtstamp = format_utc_timestamp(datetime.now(timezone.utc))
-    lines = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//Convo Salon//Booking//EN",
-        "CALSCALE:GREGORIAN",
-        "METHOD:PUBLISH",
-        "BEGIN:VEVENT",
-        f"UID:{uid}",
-        f"DTSTAMP:{dtstamp}",
-        f"DTSTART:{format_utc_timestamp(start_at)}",
-        f"DTEND:{format_utc_timestamp(end_at)}",
-        f"SUMMARY:{escape_ical_text(summary)}",
-        f"DESCRIPTION:{escape_ical_text(description)}",
-        f"LOCATION:{escape_ical_text(location)}",
-        "END:VEVENT",
-        "END:VCALENDAR",
-    ]
-    return "\r\n".join(lines) + "\r\n"
 _DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 _cors_origins = settings.allowed_origins_list or list(_DEFAULT_CORS_ORIGINS)
 app.add_middleware(
@@ -3417,6 +3373,18 @@ async def ask_with_rag(
             chunks_above_threshold=result.chunks_above_threshold,
         )
     except Exception as e:
+        from .openai_fallback import OPENAI_UNAVAILABLE_ASK_REPLY, is_openai_quota_or_auth_error
+
+        if is_openai_quota_or_auth_error(e):
+            logger.warning("OpenAI unavailable during legacy /owner/ask (%s)", type(e).__name__)
+            return AskResponse(
+                answer=OPENAI_UNAVAILABLE_ASK_REPLY,
+                sources=[],
+                has_sufficient_evidence=False,
+                query=payload.question,
+                chunks_retrieved=0,
+                chunks_above_threshold=0,
+            )
         logger.exception(f"RAG error: {e}")
         raise HTTPException(status_code=500, detail="Failed to generate answer") from e
 
@@ -3562,6 +3530,21 @@ async def enhanced_ask_with_rag(
             },
         )
     except Exception as e:
+        from .openai_fallback import OPENAI_UNAVAILABLE_ASK_REPLY, is_openai_quota_or_auth_error
+
+        if is_openai_quota_or_auth_error(e):
+            logger.warning("OpenAI unavailable during legacy /owner/ask/enhanced (%s)", type(e).__name__)
+            return EnhancedAskResponse(
+                answer=OPENAI_UNAVAILABLE_ASK_REPLY,
+                sources=[],
+                has_sufficient_evidence=False,
+                query=payload.question,
+                chunks_retrieved=0,
+                chunks_above_threshold=0,
+                rewritten_query=None,
+                cache_hit=False,
+                latency_ms={},
+            )
         logger.exception(f"Enhanced RAG error: {e}")
         raise HTTPException(status_code=500, detail="Failed to generate answer") from e
 
@@ -4553,10 +4536,10 @@ async def booking_invite(
         description=description,
         location=location,
     )
-    filename = f"convo-booking-{booking.id}.ics"
+    filename = sanitize_ics_filename(f"convo-booking-{booking.id}.ics")
     return Response(
         content=ics,
-        media_type="text/calendar",
+        media_type="text/calendar; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
@@ -4610,7 +4593,7 @@ async def booking_invite_ics(
         location=location,
     )
     
-    filename = f"appointment-{booking.id}.ics"
+    filename = sanitize_ics_filename(f"appointment-{booking.id}.ics")
     return Response(
         content=ics,
         media_type="text/calendar; charset=utf-8",

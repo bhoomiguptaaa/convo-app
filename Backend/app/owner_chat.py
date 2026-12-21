@@ -14,6 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core.config import get_settings
 from .models import Service, ServiceRule, Stylist, StylistSpecialty
+from .openai_fallback import (
+    classify_owner_deterministic_intent,
+    is_openai_quota_or_auth_error,
+)
 from .vector_search import get_context_for_query
 
 settings = get_settings()
@@ -315,17 +319,105 @@ async def get_call_context_for_query(user_query: str, session: AsyncSession, sho
     return ""
 
 
+async def _build_deterministic_schedule_reply(
+    session: AsyncSession,
+    shop_id: int,
+    target_date_str: str,
+    timezone_name: str,
+) -> OwnerChatResponse:
+    """Return a concise, shop-scoped schedule overview without calling an LLM."""
+    from datetime import timedelta, timezone
+    from .models import Booking, BookingStatus
+
+    _validate_shop_id(shop_id)
+    try:
+        tz = ZoneInfo(timezone_name)
+    except Exception:
+        tz = ZoneInfo("UTC")
+
+    target_date = datetime.strptime(target_date_str, "%Y-%m-%d").date()
+    start_local = datetime(target_date.year, target_date.month, target_date.day, tzinfo=tz)
+    end_local = start_local + timedelta(days=1)
+    start_utc = start_local.astimezone(timezone.utc)
+    end_utc = end_local.astimezone(timezone.utc)
+
+    result = await session.execute(
+        select(Booking, Service, Stylist)
+        .join(Service, Service.id == Booking.service_id)
+        .join(Stylist, Stylist.id == Booking.stylist_id)
+        .where(
+            Booking.shop_id == shop_id,
+            Booking.start_at_utc >= start_utc,
+            Booking.start_at_utc < end_utc,
+            Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.HOLD, BookingStatus.COMPLETED]),
+        )
+        .order_by(Booking.start_at_utc)
+    )
+    rows = result.all()
+    if not rows:
+        return OwnerChatResponse(
+            reply=f"No active bookings scheduled for {target_date_str}.",
+            action=None,
+            data={"date": target_date_str, "bookings": []},
+        )
+
+    lines: list[str] = []
+    booking_items: list[dict[str, str]] = []
+    for booking, service, stylist in rows:
+        local_time = booking.start_at_utc.astimezone(tz).strftime("%-I:%M %p")
+        customer = booking.customer_name or "Guest"
+        lines.append(f"• {local_time}: {service.name} with {stylist.name} ({customer})")
+        booking_items.append(
+            {
+                "id": str(booking.id),
+                "time": local_time,
+                "service": service.name,
+                "stylist": stylist.name,
+                "customer": customer,
+                "status": booking.status.value,
+            }
+        )
+
+    summary = f"Schedule for {target_date_str} ({len(rows)} booking(s)):\n" + "\n".join(lines[:8])
+    return OwnerChatResponse(
+        reply=summary,
+        action=None,
+        data={"date": target_date_str, "bookings": booking_items},
+    )
+
+
+async def _owner_deterministic_fallback(
+    messages: list[OwnerChatMessage],
+    session: AsyncSession,
+    shop_id: int,
+) -> OwnerChatResponse:
+    """Resolve supported read-only owner requests without an LLM."""
+    reply, action = classify_owner_deterministic_intent(
+        messages,
+        timezone_name=settings.chat_timezone,
+    )
+    if reply == "__schedule__" and action:
+        return await _build_deterministic_schedule_reply(
+            session=session,
+            shop_id=shop_id,
+            target_date_str=str(action.get("date")),
+            timezone_name=settings.chat_timezone,
+        )
+    return OwnerChatResponse(reply=reply, action=action)
+
+
 async def owner_chat_with_ai(
     messages: list[OwnerChatMessage],
     session: AsyncSession,
     shop_id: int,
 ) -> OwnerChatResponse:
+    import logging
+
+    logger = logging.getLogger(__name__)
     _validate_shop_id(shop_id)
     if not settings.openai_api_key:
-        return OwnerChatResponse(
-            reply="Owner assistant is not configured yet. Please add OPENAI_API_KEY.",
-            action=None,
-        )
+        logger.info("OpenAI key not configured for shop_id=%s; using deterministic owner fallback", shop_id)
+        return await _owner_deterministic_fallback(messages, session, shop_id)
 
     services_text = await get_services_context(session, shop_id)
     stylists_text = await get_stylists_context(session, shop_id)
@@ -356,16 +448,29 @@ async def owner_chat_with_ai(
     for msg in messages:
         openai_messages.append({"role": msg.role, "content": msg.content})
 
-    import logging
-    logger = logging.getLogger(__name__)
     logger.info(f"[OWNER_CHAT_AI] Sending {len(openai_messages)} messages to OpenAI")
 
-    response = await client.chat.completions.create(
-        model="gpt-4o-mini",
-        messages=openai_messages,
-        max_tokens=300,  # Increased from 200 to give more room for actions
-        temperature=0.2,
-    )
+    try:
+        response = await client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=openai_messages,
+            max_tokens=300,  # Increased from 200 to give more room for actions
+            temperature=0.2,
+        )
+    except Exception as exc:
+        if is_openai_quota_or_auth_error(exc):
+            logger.warning(
+                "[OWNER_CHAT_AI] OpenAI unavailable for shop_id=%s (%s); using deterministic fallback",
+                shop_id,
+                type(exc).__name__,
+            )
+        else:
+            logger.warning(
+                "[OWNER_CHAT_AI] OpenAI request failed for shop_id=%s (%s); using deterministic fallback",
+                shop_id,
+                type(exc).__name__,
+            )
+        return await _owner_deterministic_fallback(messages, session, shop_id)
 
     ai_response = response.choices[0].message.content or ""
     logger.debug(f"[OWNER_CHAT_AI] Raw AI response: {ai_response}")

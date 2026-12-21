@@ -13,6 +13,7 @@ import {
 import { BackendWakeupBanner } from "@/components/BackendWakeupBanner";
 import {
   ArchitectureDiagram,
+  ConcurrencyRaceDemo,
   DashboardShowcase,
   HeroSection,
 } from "@/components/landing";
@@ -247,6 +248,8 @@ export default function HomePage() {
                 );
               })}
             </div>
+
+            <ConcurrencyRaceDemo />
           </div>
         </section>
       </main>

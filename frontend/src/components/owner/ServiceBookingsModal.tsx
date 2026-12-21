@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { X } from "lucide-react";
-import { Badge } from "@/components/ui";
+import { Calendar, X } from "lucide-react";
+import { Badge, Button } from "@/components/ui";
 import type { ServiceBooking } from "@/hooks/useOwnerServiceBookings";
 import {
   formatDateInTimeZone,
@@ -17,6 +17,7 @@ interface ServiceBookingsModalProps {
   bookings: ServiceBooking[];
   loading: boolean;
   shopTimezone?: string;
+  onDownloadIcs?: (booking: ServiceBooking) => void;
   onClose: () => void;
 }
 
@@ -26,6 +27,7 @@ export function ServiceBookingsModal({
   bookings,
   loading,
   shopTimezone,
+  onDownloadIcs,
   onClose,
 }: ServiceBookingsModalProps) {
   if (!open) return null;
@@ -129,6 +131,20 @@ export function ServiceBookingsModal({
                         </p>
                       )}
                     </div>
+                    {onDownloadIcs &&
+                      (booking.status === "CONFIRMED" ||
+                        booking.status === "HOLD") && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => onDownloadIcs(booking)}
+                          className="shrink-0"
+                        >
+                          <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Add to Calendar (.ics)</span>
+                        </Button>
+                      )}
                   </div>
                 </div>
               );
