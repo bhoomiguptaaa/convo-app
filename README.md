@@ -8,7 +8,7 @@ Multi-tenant AI booking receptionist unifying web chat, deterministic voice IVR,
 
 [![CI](https://github.com/bhoomiguptaaa/convo-app/actions/workflows/ci.yml/badge.svg)](https://github.com/bhoomiguptaaa/convo-app/actions/workflows/ci.yml)
 [![Live App](https://img.shields.io/badge/live%20demo-Vercel-000000?logo=vercel)](https://convoapp-theta.vercel.app)
-![Unit Coverage](https://img.shields.io/badge/unit%20coverage-44%25-blue)
+![Unit Coverage](https://img.shields.io/badge/unit%20coverage-48%25-blue)
 [![Ruff](https://img.shields.io/badge/Ruff-0%20errors-D7FF64?logo=ruff&logoColor=000000)](https://docs.astral.sh/ruff/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -23,7 +23,10 @@ Multi-tenant AI booking receptionist unifying web chat, deterministic voice IVR,
 ## Live Demo
 
 - **Live App (Vercel):** [https://convoapp-theta.vercel.app](https://convoapp-theta.vercel.app)
+- **Interactive Owner Dashboard (No Signup):** [https://convoapp-theta.vercel.app/demo/owner](https://convoapp-theta.vercel.app/demo/owner)
+- **Voice IVR 7-Stage FSM Simulator:** [https://convoapp-theta.vercel.app/demo/voice](https://convoapp-theta.vercel.app/demo/voice)
 - **Demo Salon AI Booking Chat:** [https://convoapp-theta.vercel.app/s/atelier-studio/chat](https://convoapp-theta.vercel.app/s/atelier-studio/chat)
+- **Live Cab Ride Quoting & Booking:** [https://convoapp-theta.vercel.app/s/metro-cab/cab](https://convoapp-theta.vercel.app/s/metro-cab/cab)
 - **Stylist Employee Portal (Demo PIN `1234`):** [https://convoapp-theta.vercel.app/employee/atelier-studio](https://convoapp-theta.vercel.app/employee/atelier-studio)
 - **API Docs / Health (Render):** [https://convo-app-7z9e.onrender.com/docs](https://convo-app-7z9e.onrender.com/docs) · [`/health`](https://convo-app-7z9e.onrender.com/health)
 
@@ -37,19 +40,21 @@ Multi-tenant AI booking receptionist unifying web chat, deterministic voice IVR,
 
 ![Convo Platform Walkthrough](docs/media/demo.gif)
 
+![Multi-Tenant Platform & Interactive Race Lab](docs/media/01-landing.png)
+
 </div>
 
-| Landing & Multi-Tenant Entry | AI Guest Booking Chat (`Atelier Hair Studio`) |
+| Owner Workspace & AI Assistant Panel | Revenue, Booking & No-Show Analytics |
 |---|---|
-| ![Multi-Tenant Platform Entry](docs/media/01-landing.png) | ![AI Guest Booking Chat](docs/media/02-guest-chat.png) |
+| ![Owner Workspace & AI Assistant Panel](docs/media/04-owner-dashboard.png) | ![Revenue, Booking & No-Show Analytics](docs/media/05-owner-analytics.png) |
 
-| Owner Dashboard & Voice Call Summaries | Live Revenue & Booking Analytics |
+| AI Guest Booking Chat (`Atelier Hair Studio`) | Dynamic Cab Quoting & Dispatch (`Metro City Cab`) |
 |---|---|
-| ![Owner Dashboard & Voice Call Summaries](docs/media/04-owner-dashboard.png) | ![Revenue, Booking & No-Show Analytics](docs/media/05-owner-analytics.png) |
+| ![AI Guest Booking Chat](docs/media/02-guest-chat.png) | ![Dynamic Cab Quoting & Dispatch](docs/media/06-cab-booking.png) |
 
-| Stylist PIN Portal (`Devon Brooks`) |
-|---|
-| ![Stylist PIN Portal](docs/media/03-employee-portal.png) |
+| Voice IVR 7-Stage FSM Simulator | Stylist PIN Portal (`Devon Brooks`) |
+|---|---|
+| ![Voice IVR 7-Stage FSM Simulator](docs/media/07-voice-ivr-simulator.png) | ![Stylist PIN Portal](docs/media/03-employee-portal.png) |
 
 ---
 
@@ -98,6 +103,10 @@ Detailed data invariants and customer scoping design live in [`docs/adr/adr_0001
 
 - **Deterministic Voice IVR (`voice.py`):** 7-stage TwiML state machine (`GET_IDENTITY → GET_SERVICE → GET_DATE → GET_TIME_AND_STYLIST → HOLD_SLOT → CONFIRM → DONE`) using regex speech parsing and gender-aware `fuzzy_match_service()`—**zero LLM calls per phone turn** for predictable telephony latency.
 - **Post-Call Summaries (`call_summary.py`):** Fire-and-forget `asyncio.create_task()` invokes `gpt-4o-mini` after hangup so TwiML responses never block while populating owner call logs.
+- **Zero-Credit Deterministic OpenAI Fallbacks (`openai_fallback.py`):** Classifies quota, billing, and auth failures across analytics insights (`source: "deterministic"`), owner/guest chat, and RAG Q&A so core workflows stay operational without leaking upstream errors.
+- **RFC 5545 `.ics` Calendar Export (`ics_utils.py`, `ics.ts`):** Tenant-scoped `GET /s/{slug}/bookings/{id}/calendar.ics` (gated by Clerk owner RBAC or booking email/phone proof) with UTC DST conversion, CRLF injection escaping, 75-octet folding, and zero-backend client downloads.
+- **Owner Audit Log & Unified Customer Timeline:** Derives a reverse-chronological activity feed (`GET /s/{slug}/owner/audit-log`) and cross-channel timeline merging Web Chat bookings + Voice IVR calls (`GET /s/{slug}/owner/customer-profile`) from existing tables with zero schema drift.
+- **Interactive Architecture Simulators:** Browser-playable **5x Concurrent Booking Race** lab (on `/`) and **7-Stage Voice IVR FSM Simulator** (on `/demo/voice`) mirroring production SQL locking and TwiML state transitions.
 - **N+1 Query Elimination:** Batched `IN (...)` and `OUTERJOIN` lookups across availability and schedule paths, regression-guarded for `O(1)` query counts in [`test_phase7_performance.py`](Backend/tests/test_phase7_performance.py).
 - **Fail-Closed Edge Security:** Twilio HMAC `RequestValidator` enabled by default on telephony/WhatsApp webhooks, mandatory `X-API-Key` enforcement on public Custom GPT endpoints, chunk-bounded image uploads, and HTML-escaped Resend templates with CRLF protection.
 
@@ -110,11 +119,11 @@ Detailed data invariants and customer scoping design live in [`docs/adr/adr_0001
 | Dimension | Verified Metric / Technology |
 |---|---|
 | Framework & Runtime | FastAPI `0.115.6` · Uvicorn · Python `3.12` · `asyncpg` `0.29.0` · SQLAlchemy `2.0` async |
-| Codebase Footprint | **`44`** Python modules (`47` incl. `__init__.py`), **`~28k` LOC** (`27,966` non-`__init__` lines under `Backend/app/`), **`129`** unique `(path, method)` routes (`0` duplicates) |
+| Codebase Footprint | **`46`** Python modules (`49` incl. `__init__.py`), **`~29.2k` LOC** (`29,227` non-`__init__` lines under `Backend/app/`), **`127`** unique `(path, method)` routes (`0` duplicates) |
 | Database & Migrations | PostgreSQL `16` + `pgvector` `0.3.6` + `btree_gist` · **`18`** raw SQL migrations (`000`–`017`) · **`28`** tables |
 | Frontend & Auth | Next.js `16.1.1` (App Router + `proxy.ts`) · React `19` · TypeScript `5` · Tailwind CSS v4 · `@clerk/nextjs` **v7 (Core 3)** (`^7.15.3`) |
-| Frontend Modules | **`16`** App Router pages · **`19`** React components · **`9`** custom owner hooks |
-| Testing & QA | **`17`** `test_*.py` suites: **`228`** DB-free unit tests (`44%` statement coverage via `pytest-cov`) + **`55`** PostgreSQL integration/concurrency tests |
+| Frontend Modules | **`19`** App Router pages · **`34`** React components · **`11`** custom hooks |
+| Testing & QA | **`19`** `test_*.py` suites: **`249`** DB-free CI unit tests (`48%` statement coverage via `pytest-cov`) + **`55`** DB integration/isolation tests |
 | CI Pipeline (`.github/workflows/ci.yml`) | **`4`** GitHub Actions jobs: `ruff check` (`0` errors), `check_tenant_scoping.py --strict`, `pytest --cov=app`, Postgres `000`–`017` migration + integration suite, frontend `tsc` + `eslint --max-warnings=0` + `next build`, and `docker compose build` |
 | External Integrations | OpenAI (`gpt-4o-mini`, `text-embedding-3-small`), Twilio (Voice/SMS/WhatsApp), Google Maps, Clerk, Resend |
 
@@ -123,26 +132,28 @@ Detailed data invariants and customer scoping design live in [`docs/adr/adr_0001
 ```
 convo-app/
 ├── Backend/
-│   ├── app/                   ← 44 modules, 27,966 LOC, 129 unique routes
+│   ├── app/                   ← 46 modules, 29,227 LOC, 127 unique routes
 │   │   ├── main.py            ← Core API, webhooks, voice, health
 │   │   ├── routes_scoped.py   ← Tenant-scoped /s/{slug}/... routes
 │   │   ├── public_booking.py  ← Custom GPT Actions (/s/{slug}/public/...)
 │   │   ├── router_gpt.py      ← RouterGPT discovery, geo search & handoff
 │   │   ├── booking_locking.py ← FOR UPDATE locks & 23P01 409 handling
+│   │   ├── openai_fallback.py ← Zero-credit quota classifier & fallbacks
+│   │   ├── ics_utils.py       ← RFC 5545 .ics export & escaping
 │   │   ├── clerk_auth.py      ← Clerk Core 3 JWT & monotonic JWKS cache
 │   │   ├── employee_auth.py   ← Salted bcrypt PINs & HS256 employee JWTs
 │   │   └── tenancy/           ← ShopContext & 5 resolution strategies
 │   ├── migrations/            ← 18 SQL files (000_init–017)
-│   └── tests/                 ← 17 suites (228 unit + 55 DB tests)
+│   └── tests/                 ← 19 suites (249 unit + 55 DB suite tests)
 ├── frontend/
 │   └── src/
-│       ├── app/               ← 16 App Router pages & /api/backend proxy
-│       ├── components/        ← 19 React UI components
-│       ├── hooks/             ← 9 owner dashboard hooks
+│       ├── app/               ← 19 App Router pages & /api/backend proxy
+│       ├── components/        ← 34 React UI & interactive demo components
+│       ├── hooks/             ← 11 owner dashboard & warmup hooks
 │       └── proxy.ts           ← Next.js 16 + Clerk Core 3 protection
 ├── docs/
 │   ├── adr/                   ← Architecture Decision Records
-│   └── media/                 ← Product walkthrough GIF & screenshots
+│   └── media/                 ← Product walkthrough GIF & 7 screenshots
 └── scripts/
     └── check_tenant_scoping.py  ← Static AST tenant-scoping gate
 ```
