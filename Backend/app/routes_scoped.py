@@ -26,38 +26,85 @@ Usage:
 
 import json
 import logging
-import re
+import os
+import uuid
 from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Path, status, Request, Form
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
-from .core.config import get_settings
-from .core.db import get_session
-from .chat import ChatRequest, ChatResponse, ChatMessage, chat_with_ai
-from .owner_chat import OwnerChatRequest, OwnerChatResponse, owner_chat_with_ai
-from .tenancy import (
-    ShopContext,
-    resolve_shop_from_slug,
-    list_services,
-    list_active_stylists,
-)
-from .models import Service, Stylist, ShopMemberRole, Booking, BookingStatus, TimeOffBlock, StylistSpecialty
 from .auth import (
+    AUDIT_OWNER_CHAT,
     get_current_user_id,
     get_optional_user_id,
-    require_owner_or_manager,
     log_audit,
-    AUDIT_OWNER_CHAT,
+    require_owner_or_manager,
+)
+from .cab_booking import (
+    CabBookingCreateRequest,
+    CabBookingDetailResponse,
+    CabBookingListItem,
+    CabBookingResponse,
+    booking_to_detail_response,
+    booking_to_list_item,
+    booking_to_response,
+    calculate_route_and_price,
+    create_cab_booking_record,
+    get_pricing_rule_for_shop,
+)
+from .cab_distance import RouteError
+from .cab_models import (
+    CabBooking,
+    CabBookingChannel,
+    CabBookingStatus,
+    CabDriver,
+    CabDriverStatus,
+    CabOwner,
+    CabPricingRule,
+    CabVehicleType,
+)
+from .chat import ChatMessage, ChatResponse, chat_with_ai
+from .core.config import get_settings
+from .core.db import get_session
+from .customer_memory import normalize_email, normalize_phone
+from .employee_auth import (
+    create_employee_session,
+    hash_pin,
+    needs_pin_rehash,
+    verify_employee_token,
+    verify_pin,
+)
+from .models import (
+    AppointmentStatus,
+    Booking,
+    BookingStatus,
+    Customer,
+    CustomerBookingStats,
+    CustomerServicePreference,
+    CustomerStylistPreference,
+    Service,
+    Stylist,
+    StylistSpecialty,
+    TimeOffBlock,
+    TimeOffRequest,
+    TimeOffRequestStatus,
 )
 from .owner_actions import execute_owner_action
+from .owner_chat import OwnerChatRequest, OwnerChatResponse, owner_chat_with_ai
 from .public_booking import router as public_booking_router  # Phase 4: Include public booking routes
+from .rag import AskRequest, AskResponse, AskSource
+from .tenancy import (
+    ShopContext,
+    list_active_stylists,
+    list_services,
+    resolve_shop_from_slug,
+)
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
@@ -389,7 +436,6 @@ async def scoped_chat_endpoint(
     data = ai_response.data
     
     action_type = action.get("type")
-    params = action.get("params") or {}
     
     # Handle show_services action with scoped query
     if action_type == "show_services":
@@ -700,20 +746,20 @@ async def quick_add_stylist(
     try:
         work_start_parts = request.work_start.split(":")
         work_start = time(int(work_start_parts[0]), int(work_start_parts[1]))
-    except (ValueError, IndexError):
+    except (ValueError, IndexError) as err:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Invalid work_start time format. Use HH:MM."
-        )
+        ) from err
     
     try:
         work_end_parts = request.work_end.split(":")
         work_end = time(int(work_end_parts[0]), int(work_end_parts[1]))
-    except (ValueError, IndexError):
+    except (ValueError, IndexError) as err:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Invalid work_end time format. Use HH:MM."
-        )
+        ) from err
     
     # Check if stylist already exists
     existing = await session.execute(
@@ -1190,13 +1236,13 @@ Return JSON in this EXACT shape:
             )
     except httpx.HTTPStatusError as e:
         logger.error(f"OpenAI API error for shop_id={ctx.shop_id}: {e}")
-        raise HTTPException(status_code=500, detail=f"AI service error: {e.response.text}")
+        raise HTTPException(status_code=500, detail=f"AI service error: {e.response.text}") from e
     except json.JSONDecodeError as e:
         logger.error(f"Failed to parse AI response for shop_id={ctx.shop_id}: {e}")
-        raise HTTPException(status_code=500, detail="Failed to parse AI response")
+        raise HTTPException(status_code=500, detail="Failed to parse AI response") from e
     except Exception as e:
         logger.error(f"Insights generation error for shop_id={ctx.shop_id}: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 # ────────────────────────────────────────────────────────────────
@@ -1334,8 +1380,8 @@ async def scoped_create_time_off(
     # Parse date and times
     try:
         local_date = datetime.strptime(request.date, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format")
+    except ValueError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format") from err
     
     start_time = time(0, 0) if not request.start_time else datetime.strptime(request.start_time, "%H:%M").time()
     end_time = time(23, 59) if not request.end_time else datetime.strptime(request.end_time, "%H:%M").time()
@@ -1455,12 +1501,10 @@ async def scoped_reschedule_booking(
     """Reschedule a booking to a new date/time."""
     await require_owner_or_manager(ctx, user_id, session)
     
-    import uuid
-    
     try:
         booking_uuid = uuid.UUID(request.booking_id)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid booking ID")
+    except ValueError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid booking ID") from err
     
     result = await session.execute(
         select(Booking).where(Booking.id == booking_uuid, Booking.shop_id == ctx.shop_id)
@@ -1473,8 +1517,8 @@ async def scoped_reschedule_booking(
     try:
         new_date = datetime.strptime(request.new_date, "%Y-%m-%d").date()
         new_time = datetime.strptime(request.new_time, "%H:%M").time()
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date or time format")
+    except ValueError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date or time format") from err
     
     # Get service duration
     service_result = await session.execute(
@@ -1509,12 +1553,10 @@ async def scoped_cancel_booking(
     """Cancel a booking."""
     await require_owner_or_manager(ctx, user_id, session)
     
-    import uuid
-    
     try:
         booking_uuid = uuid.UUID(request.booking_id)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid booking ID")
+    except ValueError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid booking ID") from err
     
     result = await session.execute(
         select(Booking).where(Booking.id == booking_uuid, Booking.shop_id == ctx.shop_id)
@@ -1793,8 +1835,8 @@ async def scoped_owner_schedule(
     
     try:
         local_date = datetime.strptime(date, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format")
+    except ValueError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format") from err
 
     stylists = await list_stylists_with_details(session, ctx.shop_id)
 
@@ -1925,9 +1967,6 @@ async def scoped_owner_time_off_for_stylist(
 # Shop-Scoped Owner Ask (RAG Q&A with Citations)
 # ────────────────────────────────────────────────────────────────
 
-from .rag import AskRequest, AskSource, AskResponse
-
-
 class ScopedEnhancedAskRequest(AskRequest):
     """Enhanced RAG request with quality control options."""
     enable_query_rewrite: bool = True
@@ -1956,11 +1995,11 @@ def _parse_ask_filters(
     if source_types:
         try:
             source_type_enums = [SourceType(st) for st in source_types]
-        except ValueError:
+        except ValueError as err:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid source_type. Must be one of: {[e.value for e in SourceType]}",
-            )
+            ) from err
 
     parsed_from = None
     parsed_to = None
@@ -1969,11 +2008,11 @@ def _parse_ask_filters(
             parsed_from = datetime.strptime(date_from, "%Y-%m-%d")
         if date_to:
             parsed_to = datetime.strptime(date_to, "%Y-%m-%d")
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid date format. Use YYYY-MM-DD",
-        )
+        ) from err
 
     return source_type_enums, parsed_from, parsed_to
 
@@ -2038,7 +2077,7 @@ async def scoped_ask_with_rag(
         raise
     except Exception as e:
         logger.exception(f"Scoped RAG error for shop_id={ctx.shop_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to generate answer")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to generate answer") from e
 
 
 @router.post("/owner/ask/enhanced", response_model=ScopedEnhancedAskResponse)
@@ -2102,36 +2141,12 @@ async def scoped_enhanced_ask_with_rag(
         raise
     except Exception as e:
         logger.exception(f"Scoped enhanced RAG error for shop_id={ctx.shop_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to generate answer")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to generate answer") from e
 
 
 # ────────────────────────────────────────────────────────────────
 # Phase 6: Shop-Scoped Employee Routes
 # ────────────────────────────────────────────────────────────────
-
-from fastapi import Header, Query
-import uuid
-
-from .employee_auth import (
-    EMPLOYEE_SESSION_TTL_HOURS,
-    create_employee_session,
-    get_employee_from_token,
-    hash_pin,
-    needs_pin_rehash,
-    verify_employee_token,
-    verify_pin,
-)
-from .models import (
-    AppointmentStatus, 
-    Customer, 
-    CustomerBookingStats,
-    CustomerStylistPreference, 
-    CustomerServicePreference,
-    TimeOffRequest,
-    TimeOffRequestStatus,
-)
-from .customer_memory import normalize_email, normalize_phone
-
 
 async def get_authenticated_stylist(
     ctx: ShopContext,
@@ -2519,8 +2534,8 @@ async def get_employee_schedule(
     if date_str:
         try:
             target_date = datetime.strptime(date_str, "%Y-%m-%d").date()
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+        except ValueError as err:
+            raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD") from err
     else:
         target_date = datetime.now(tz).date()
     
@@ -2675,8 +2690,8 @@ async def acknowledge_booking(
     
     try:
         booking_uuid = uuid.UUID(booking_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid booking ID format")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid booking ID format") from err
     
     from sqlalchemy import and_
     result = await session.execute(
@@ -2726,8 +2741,8 @@ async def update_booking_status(
     
     try:
         booking_uuid = uuid.UUID(booking_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid booking ID format")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid booking ID format") from err
     
     from sqlalchemy import and_
     result = await session.execute(
@@ -2766,8 +2781,8 @@ async def update_booking_notes(
     
     try:
         booking_uuid = uuid.UUID(booking_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid booking ID format")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid booking ID format") from err
     
     from sqlalchemy import and_
     result = await session.execute(
@@ -2805,8 +2820,8 @@ async def create_time_off_request(
     try:
         start_date = datetime.strptime(req.start_date, "%Y-%m-%d").date()
         end_date = datetime.strptime(req.end_date, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD") from err
     
     if end_date < start_date:
         raise HTTPException(status_code=400, detail="End date must be after start date")
@@ -2892,8 +2907,8 @@ async def get_customer_preferences_for_booking(
     
     try:
         booking_uuid = uuid.UUID(booking_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid booking ID format")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid booking ID format") from err
     
     from sqlalchemy import and_
     # Get the booking
@@ -2985,31 +3000,6 @@ async def get_customer_preferences_for_booking(
 # CAB BOOKING ENDPOINTS (Phase 10: Cab Services Vertical)
 # ────────────────────────────────────────────────────────────────
 
-from .cab_booking import (
-    CabBookingCreateRequest,
-    CabBookingResponse,
-    CabBookingDetailResponse,
-    CabBookingListItem,
-    get_pricing_rule_for_shop,
-    calculate_route_and_price,
-    create_cab_booking_record,
-    booking_to_response,
-    booking_to_detail_response,
-    booking_to_list_item,
-)
-from .cab_models import (
-    CabBooking, 
-    CabBookingStatus, 
-    CabBookingChannel, 
-    CabVehicleType,
-    CabOwner, 
-    CabDriver, 
-    CabDriverStatus,
-    CabPricingRule,
-)
-from .cab_distance import RouteError
-
-
 @router.post(
     "/cab/bookings",
     response_model=CabBookingResponse,
@@ -3077,13 +3067,13 @@ async def create_cab_booking(
                 "message": e.message,
                 "status": e.status,
             }
-        )
+        ) from e
     except Exception as e:
         logger.exception(f"Failed to create cab booking: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to create booking. Please try again.",
-        )
+        ) from e
 
 
 @router.get(
@@ -3105,11 +3095,11 @@ async def get_cab_booking(
     
     try:
         booking_uuid = UUID(booking_id)
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid booking ID format",
-        )
+        ) from err
     
     result = await session.execute(
         select(CabBooking).where(
@@ -3131,8 +3121,6 @@ async def get_cab_booking(
 # ────────────────────────────────────────────────────────────────
 # DEV TEST ENDPOINT (Development Only)
 # ────────────────────────────────────────────────────────────────
-
-import os
 
 @router.post(
     "/owner/cab/test-booking",
@@ -3311,11 +3299,11 @@ async def get_cab_request(
     
     try:
         booking_uuid = UUID(booking_id)
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid booking ID format",
-        )
+        ) from err
     
     result = await session.execute(
         select(CabBooking).where(
@@ -3359,11 +3347,11 @@ async def override_cab_price(
     
     try:
         booking_uuid = UUID(booking_id)
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid booking ID format",
-        )
+        ) from err
     
     result = await session.execute(
         select(CabBooking).where(
@@ -3427,11 +3415,11 @@ async def confirm_cab_booking(
     
     try:
         booking_uuid = UUID(booking_id)
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid booking ID format",
-        )
+        ) from err
     
     result = await session.execute(
         select(CabBooking).where(
@@ -3511,11 +3499,11 @@ async def reject_cab_booking(
     
     try:
         booking_uuid = UUID(booking_id)
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid booking ID format",
-        )
+        ) from err
     
     result = await session.execute(
         select(CabBooking).where(
@@ -4161,13 +4149,12 @@ async def assign_driver_to_booking(
     """Assign a driver to a booking."""
     await require_owner_or_manager(ctx, user_id, session)
     
-    from uuid import UUID
     try:
-        booking_uuid = UUID(booking_id)
+        booking_uuid = uuid.UUID(booking_id)
         # Driver ID is an integer, not a UUID
         driver_id = int(request.driver_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid booking or driver ID")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid booking or driver ID") from err
     
     # Get booking
     result = await session.execute(
@@ -4246,7 +4233,7 @@ async def assign_driver_to_booking(
                 dt = booking.pickup_time
                 time_display = dt.strftime("%B %d at %I:%M %p")
                 message += f"\n🕐 Time: {time_display}"
-            except:
+            except (AttributeError, TypeError, ValueError):
                 message += f"\n🕐 Time: {booking.pickup_time}"
             
             message += f"\n💵 Fare: ${booking.final_price:.2f}"
@@ -4332,7 +4319,7 @@ async def get_cab_summary(
         # Single efficient query to get all the metrics we need
         # Using SQL aggregation for performance
         
-        from sqlalchemy import case, and_, or_
+        from sqlalchemy import case, or_
         
         # Count queries for status breakdown
         status_counts_query = select(
@@ -4353,7 +4340,6 @@ async def get_cab_summary(
         total_rides = status_row.total or 0
         confirmed_count = status_row.confirmed_count or 0
         completed_count = status_row.completed_count or 0
-        rejected_count = status_row.rejected_count or 0
         cancelled_count = status_row.cancelled_count or 0
         
         # Revenue from COMPLETED rides (Confirmed Revenue)
@@ -4437,7 +4423,7 @@ async def get_cab_summary(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to compute summary: {str(e)}"
-        )
+        ) from e
 
 
 # ============================================================================
@@ -4477,11 +4463,11 @@ async def complete_cab_ride(
     from uuid import UUID
     try:
         booking_uuid = UUID(booking_id)
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid booking ID format"
-        )
+        ) from err
     
     # Fetch booking
     result = await session.execute(
@@ -4544,11 +4530,11 @@ async def customer_cancel_ride(
     
     try:
         booking_uuid = UUID(booking_id)
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid booking ID format",
-        )
+        ) from err
     
     # Normalize phone number
     normalized_phone = customer_phone.strip()
@@ -4609,7 +4595,7 @@ async def customer_cancel_ride(
             else:
                 dt = datetime.fromisoformat(str(booking.pickup_time).replace('Z', '+00:00'))
                 time_display = dt.strftime("%B %d at %I:%M %p")
-        except:
+        except (AttributeError, TypeError, ValueError):
             time_display = str(booking.pickup_time)
         
         # Log detailed notification (in production, send email/SMS to shop owner)
@@ -4700,13 +4686,13 @@ async def create_public_cab_booking(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Route calculation failed: {e.message}"
-        )
+        ) from e
     except Exception as e:
         logger.exception(f"Cab booking error: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to create booking. Please try again."
-        )
+        ) from e
 
 
 # ────────────────────────────────────────────────────────────────
@@ -4806,8 +4792,6 @@ async def whatsapp_webhook(
                     return {"status": "session_expired"}
                 
                 # Create the booking
-                from .models import CabBookingChannel
-                
                 vehicle_type_value = parsed['vehicle_type']
                 if hasattr(vehicle_type_value, 'value'):
                     vehicle_type_value = vehicle_type_value.value
@@ -5078,7 +5062,7 @@ async def whatsapp_webhook(
             'timestamp': datetime.utcnow().isoformat(),
         })
         
-        logger.info(f"✅ Quote sent, awaiting customer confirmation")
+        logger.info("✅ Quote sent, awaiting customer confirmation")
         return {"status": "quote_sent", "awaiting_confirmation": True}
         
     except RouteError as e:

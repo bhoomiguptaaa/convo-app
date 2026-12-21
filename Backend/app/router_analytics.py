@@ -20,16 +20,13 @@ Usage:
 """
 
 import logging
-from datetime import datetime
 from typing import Optional, Union
 from uuid import UUID
 
-from sqlalchemy import Column, Integer, String, Boolean, Numeric, DateTime, Text, text
-from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import Request
 
-from .models import Base, RouterAnalytics
+from .models import RouterAnalytics
 
 logger = logging.getLogger(__name__)
 

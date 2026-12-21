@@ -72,7 +72,7 @@ class ApiResponse(BaseModel, Generic[T]):
         return cls(data=data, status="success")
     
     @classmethod
-    def error(
+    def from_error(
         cls,
         code: str,
         message: str,

@@ -12,7 +12,6 @@ Run with: pytest tests/test_phase4_routing.py -v
 
 import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
-from datetime import datetime, timezone
 
 import sys
 import os
@@ -214,7 +213,7 @@ class TestVoiceHandlerShopIdChecks:
     @pytest.mark.asyncio
     async def test_handle_get_service_fails_without_shop_id(self):
         """handle_get_service should fail gracefully without shop_id."""
-        from app.voice import handle_get_service, update_session, get_session, CALL_SESSIONS
+        from app.voice import handle_get_service, get_session, CALL_SESSIONS
         
         # Clear and create session without shop_id
         CALL_SESSIONS.clear()
@@ -253,7 +252,6 @@ class TestNoLegacyFallback:
     
     def test_voice_py_no_legacy_fallback_import(self):
         """voice.py should not import LEGACY_DEFAULT_SHOP_ID."""
-        import ast
         
         voice_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -269,7 +267,6 @@ class TestNoLegacyFallback:
     
     def test_routes_scoped_uses_strict_resolution(self):
         """routes_scoped.py should use strict resolution (no fallback)."""
-        import ast
         
         routes_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

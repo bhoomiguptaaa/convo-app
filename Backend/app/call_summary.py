@@ -10,7 +10,6 @@ into the vector store for semantic search by Owner GPT.
 
 import logging
 import re
-from datetime import datetime, timezone
 
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession

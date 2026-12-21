@@ -17,12 +17,12 @@ Usage:
 import logging
 import re
 from datetime import datetime, timedelta
-from typing import Optional
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import Column, DateTime, JSON, Numeric, String, select, update
+from sqlalchemy.dialects.postgresql import UUID, insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import declarative_base
 
 from .geocoding import geocode_address, lookup_known_location
 
@@ -85,10 +85,6 @@ def normalize_address(address: str) -> str:
 # ────────────────────────────────────────────────────────────────
 # SQLAlchemy Model for Cache Table
 # ────────────────────────────────────────────────────────────────
-
-from sqlalchemy import Column, String, Numeric, DateTime, JSON
-from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import declarative_base
 
 # Use the existing Base if available, otherwise create a new one
 try:

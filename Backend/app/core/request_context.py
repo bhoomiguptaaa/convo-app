@@ -27,7 +27,7 @@ from .db import get_session
 
 # Deferred import to avoid circular dependency
 if TYPE_CHECKING:
-    from ..models import Shop, ShopMember, ShopMemberRole
+    from ..models import ShopMemberRole
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +125,7 @@ async def resolve_request_context(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Invalid or expired token. Please sign in again.",
                     headers={"WWW-Authenticate": "Bearer"},
-                )
+                ) from e
     
     # Check if we got a user
     if not user_id:

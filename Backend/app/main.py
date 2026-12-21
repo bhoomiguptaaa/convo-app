@@ -10,8 +10,8 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, status, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import and_, delete, func, or_, select, text
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 import httpx
@@ -25,12 +25,10 @@ from .customer_memory import (
     get_customers_by_preferred_stylist,
     get_or_create_customer,
     get_or_create_customer_by_identity,
-    normalize_email,
     normalize_phone,
     update_customer_stats,
 )
 from .owner_chat import OwnerChatRequest, OwnerChatResponse, SUPPORTED_RULES, owner_chat_with_ai
-from .owner_actions import execute_owner_action  # Phase 4: Centralized action execution
 from .emailer import (
     build_salon_confirmation_email_html,
     sanitize_email_header,
@@ -45,12 +43,7 @@ from .models import (
     AppointmentStatus,
     Booking,
     BookingStatus,
-    CallSummary,
-    CallSummaryStatus,
-    Customer,
-    CustomerBookingStats,
     CustomerServicePreference,
-    CustomerStylistPreference,
     Promo,
     PromoDiscountType,
     PromoImpression,
@@ -71,6 +64,14 @@ from .router_gpt import router as router_gpt_router  # Phase 5: RouterGPT discov
 from .onboarding import router as onboarding_router  # Phase 6: Global onboarding endpoints
 from .rate_limiter import RateLimiter, RateLimitHeadersMiddleware  # Phase 5: Rate limiting
 from .auth import get_current_user_id, require_owner_or_manager
+from .employee_auth import (
+    EMPLOYEE_SESSION_TTL_HOURS,
+    create_employee_token,
+    decode_employee_token,
+    hash_pin,
+    needs_pin_rehash,
+    verify_pin,
+)
 
 
 settings = get_settings()
@@ -91,16 +92,6 @@ logger = logging.getLogger(__name__)
 # ────────────────────────────────────────────────────────────────
 # Employee PIN Authentication
 # ────────────────────────────────────────────────────────────────
-
-from .employee_auth import (
-    EMPLOYEE_SESSION_TTL_HOURS,
-    create_employee_token,
-    decode_employee_token,
-    hash_pin,
-    needs_pin_rehash,
-    verify_pin,
-)
-
 
 def create_employee_session(stylist_id: int, shop_id: int) -> str:
     """Create a signed HS256 JWT session token for an employee."""
@@ -431,7 +422,7 @@ async def upsert_service_preference(
     # Phase 1: Look up service to get shop_id for tenant scoping
     # Note: service_id lookup without shop_id filter is acceptable here as we're
     # retrieving the shop_id FROM the service for the new preference record
-    service_result = await session.execute(select(Service).where(Service.id == service_id))  # noqa: tenant-scoping
+    service_result = await session.execute(select(Service).where(Service.id == service_id))  # tenant-scoping: ignore
     service = service_result.scalar_one_or_none()
     if not service:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found")
@@ -1993,7 +1984,7 @@ async def owner_chat_endpoint(
         name = re.split(
             r"\b(for|at|cost|costing|costs|price|duration|taking|with)\b",
             name,
-            1,
+            maxsplit=1,
             flags=re.IGNORECASE,
         )[0].strip()
         name = name.strip(" ,.")
@@ -2767,8 +2758,8 @@ async def owner_chat_endpoint(
             to_time: time | None = parse_time_of_day(str(params.get("to_time") or ""))
             if not from_stylist_name or not to_stylist_name or not from_time or not to_time:
                 return OwnerChatResponse(reply="I need from stylist, to stylist, from time, and to time to move that booking.", action=None)
-            from_stylist = await fetch_stylist_by_name(session, from_stylist_name)
-            to_stylist = await fetch_stylist_by_name(session, to_stylist_name)
+            from_stylist = match_stylist_in_text(str(from_stylist_name))
+            to_stylist = match_stylist_in_text(str(to_stylist_name))
             if not from_stylist or not to_stylist:
                 return OwnerChatResponse(reply="I couldn't find one of the stylists.", action=None)
             schedule = await _get_owner_schedule_internal(
@@ -2908,7 +2899,7 @@ async def owner_chat_endpoint(
                 match = re.search(r"\\badd\\b\\s+([a-z][a-z\\s'-]+)", raw_name, re.IGNORECASE)
             if match:
                 name = match.group(1).strip()
-                name = re.split(r"\\b(from|to|with|at|as)\\b", name, 1, flags=re.IGNORECASE)[0].strip()
+                name = re.split(r"\\b(from|to|with|at|as)\\b", name, maxsplit=1, flags=re.IGNORECASE)[0].strip()
             if not name:
                 return OwnerChatResponse(reply="What's the stylist's name?", action=None)
 
@@ -3318,18 +3309,16 @@ async def ask_with_rag(
     from .vector_search import SourceType
     from datetime import datetime
     
-    shop = await get_default_shop(session)
-    
     # Convert source_types
     source_type_enums = None
     if payload.source_types:
         try:
             source_type_enums = [SourceType(st) for st in payload.source_types]
-        except ValueError:
+        except ValueError as err:
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid source_type. Must be one of: {[e.value for e in SourceType]}"
-            )
+            ) from err
     
     # Parse dates
     date_from = None
@@ -3339,8 +3328,8 @@ async def ask_with_rag(
             date_from = datetime.strptime(payload.date_from, "%Y-%m-%d").date()
         if payload.date_to:
             date_to = datetime.strptime(payload.date_to, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD") from err
     
     try:
         result = await ask_with_citations(
@@ -3378,7 +3367,7 @@ async def ask_with_rag(
         )
     except Exception as e:
         logger.exception(f"RAG error: {e}")
-        raise HTTPException(status_code=500, detail="Failed to generate answer")
+        raise HTTPException(status_code=500, detail="Failed to generate answer") from e
 
 
 # ────────────────────────────────────────────────────────────────
@@ -3445,8 +3434,6 @@ async def enhanced_ask_with_rag(
     from .vector_search import SourceType
     from datetime import datetime
     
-    shop = await get_default_shop(session)
-    
     # Build config from request
     config = RAGConfig(
         enable_query_rewrite=payload.enable_query_rewrite,
@@ -3461,11 +3448,11 @@ async def enhanced_ask_with_rag(
     if payload.source_types:
         try:
             source_type_enums = [SourceType(st) for st in payload.source_types]
-        except ValueError:
+        except ValueError as err:
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid source_type. Must be one of: {[e.value for e in SourceType]}"
-            )
+            ) from err
     
     # Parse dates
     date_from = None
@@ -3475,8 +3462,8 @@ async def enhanced_ask_with_rag(
             date_from = datetime.strptime(payload.date_from, "%Y-%m-%d")
         if payload.date_to:
             date_to = datetime.strptime(payload.date_to, "%Y-%m-%d")
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD") from err
     
     try:
         result, metrics = await enhanced_ask_with_citations(
@@ -3525,7 +3512,7 @@ async def enhanced_ask_with_rag(
         )
     except Exception as e:
         logger.exception(f"Enhanced RAG error: {e}")
-        raise HTTPException(status_code=500, detail="Failed to generate answer")
+        raise HTTPException(status_code=500, detail="Failed to generate answer") from e
 
 
 async def _create_promo_internal(
@@ -3726,7 +3713,6 @@ async def eligible_promo(
     logger = logging.getLogger(__name__)
     logger.info(f"[PROMO] eligible_promo called: trigger={trigger_point}, email={email}, service_id={service_id}, session_id={session_id}, booking_date={booking_date}, price={selected_service_price_cents}")
     
-    shop = await get_default_shop(session)
     if shop_id and shop_id != ctx.shop_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shop not found")
 
@@ -3743,8 +3729,8 @@ async def eligible_promo(
     if booking_date:
         try:
             effective_date = datetime.strptime(booking_date, "%Y-%m-%d").date()
-        except ValueError:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid booking_date")
+        except ValueError as err:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid booking_date") from err
     effective_local = datetime.combine(effective_date, time(12, 0), tzinfo=tz)
     now_utc = effective_local.astimezone(timezone.utc)
     local_day = effective_date.isoformat()
@@ -3904,8 +3890,8 @@ async def _get_owner_schedule_internal(
     """Internal helper used by the deprecated legacy /owner/chat endpoint."""
     try:
         local_date = datetime.strptime(date, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format")
+    except ValueError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format") from err
 
     stylists = await list_stylists_with_details(session, ctx.shop_id)
 
@@ -3999,14 +3985,14 @@ async def _reschedule_owner_booking_internal(
 
     try:
         local_date = datetime.strptime(payload.date, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format")
+    except ValueError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format") from err
 
     try:
         hour, minute = map(int, payload.start_time.split(":"))
         local_time = time(hour=hour, minute=minute)
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid start_time")
+    except Exception as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid start_time") from err
 
     if not is_working_day(local_date):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Outside working days")
@@ -4049,8 +4035,8 @@ async def get_availability(
 ):
     try:
         local_date = datetime.strptime(date, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format")
+    except ValueError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format") from err
 
     if not is_working_day(local_date):
         return []
@@ -4135,14 +4121,14 @@ async def create_hold(
 
     try:
         local_date = datetime.strptime(payload.date, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format")
+    except ValueError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format") from err
 
     try:
         hour, minute = map(int, payload.start_time.split(":"))
         local_time = time(hour=hour, minute=minute)
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid start_time")
+    except Exception as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid start_time") from err
 
     if not is_working_day(local_date):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Outside working days")
@@ -4925,7 +4911,6 @@ async def employee_login(
     ctx: ShopContext = Depends(get_shop_context),
 ):
     """Authenticate an employee using their PIN."""
-    shop = await get_default_shop(session)
     stylist = await session.execute(
         select(Stylist).where(Stylist.id == req.stylist_id, Stylist.shop_id == ctx.shop_id)
     )
@@ -4971,7 +4956,6 @@ async def get_employee_schedule(
         raise HTTPException(status_code=401, detail="Invalid or expired session token")
     
     # Get stylist
-    shop = await get_default_shop(session)
     stylist_result = await session.execute(select(Stylist).where(Stylist.id == stylist_id, Stylist.shop_id == ctx.shop_id))
     stylist = stylist_result.scalar_one_or_none()
     if not stylist:
@@ -4983,8 +4967,8 @@ async def get_employee_schedule(
     if date_str:
         try:
             target_date = datetime.strptime(date_str, "%Y-%m-%d").date()
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+        except ValueError as err:
+            raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD") from err
     else:
         target_date = datetime.now(tz).date()
     
@@ -5077,8 +5061,8 @@ async def acknowledge_booking(
     
     try:
         booking_uuid = uuid.UUID(req.booking_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid booking ID format")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid booking ID format") from err
     
     result = await session.execute(
         select(Booking).where(
@@ -5121,8 +5105,8 @@ async def update_appointment_status(
     
     try:
         booking_uuid = uuid.UUID(req.booking_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid booking ID format")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid booking ID format") from err
     
     result = await session.execute(
         select(Booking).where(
@@ -5161,8 +5145,8 @@ async def update_internal_notes(
     
     try:
         booking_uuid = uuid.UUID(req.booking_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid booking ID format")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid booking ID format") from err
     
     result = await session.execute(
         select(Booking).where(
@@ -5203,8 +5187,8 @@ async def create_time_off_request(
     try:
         start_date = datetime.strptime(req.start_date, "%Y-%m-%d").date()
         end_date = datetime.strptime(req.end_date, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD") from err
     
     if end_date < start_date:
         raise HTTPException(status_code=400, detail="End date must be after start date")
@@ -5280,7 +5264,6 @@ async def get_stylists_for_login(
     ctx: ShopContext = Depends(get_shop_context),
 ):
     """Get list of stylists available for employee login (those with PINs set)."""
-    shop = await get_default_shop(session)
     result = await session.execute(
         select(Stylist).where(Stylist.shop_id == ctx.shop_id, Stylist.pin_hash.isnot(None)).order_by(Stylist.name)
     )
@@ -5314,7 +5297,6 @@ async def get_all_time_off_requests(
     requests = result.scalars().all()
     
     # Get stylist names
-    shop = await get_default_shop(session)
     stylist_ids = set(r.stylist_id for r in requests)
     stylists_map = {}
     if stylist_ids:
@@ -5365,8 +5347,6 @@ async def review_time_off_request(
     
     if req.action not in ["approve", "reject"]:
         raise HTTPException(status_code=400, detail="Action must be 'approve' or 'reject'")
-    
-    tz = ZoneInfo(settings.chat_timezone)
     
     time_off.status = TimeOffRequestStatus.APPROVED if req.action == "approve" else TimeOffRequestStatus.REJECTED
     time_off.reviewed_at_utc = datetime.now(timezone.utc)

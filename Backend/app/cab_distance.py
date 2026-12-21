@@ -12,7 +12,6 @@ Usage:
 """
 
 import logging
-import os
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
@@ -172,13 +171,13 @@ async def get_route_metrics(
         raise RouteError(
             "Distance calculation service is temporarily unavailable",
             status="HTTP_ERROR"
-        )
+        ) from e
     except httpx.RequestError as e:
         logger.error(f"Request error to Distance Matrix API: {e}")
         raise RouteError(
             "Unable to connect to distance calculation service",
             status="CONNECTION_ERROR"
-        )
+        ) from e
     except RouteError:
         raise  # Re-raise RouteErrors as-is
     except Exception as e:
@@ -186,7 +185,7 @@ async def get_route_metrics(
         raise RouteError(
             "An unexpected error occurred while calculating the route",
             status="INTERNAL_ERROR"
-        )
+        ) from e
 
 
 def _get_api_error_message(status: str) -> str:

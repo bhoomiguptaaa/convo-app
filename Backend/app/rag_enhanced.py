@@ -14,13 +14,11 @@ All improvements are optional and configurable via RAGConfig.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from functools import lru_cache
 from typing import Any
 
 from openai import AsyncOpenAI
@@ -28,7 +26,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core.config import get_settings
-from .rag import RetrievedChunk, RAGResponse, Citation
+from .rag import RetrievedChunk, RAGResponse
 from .vector_search import embed_single, SourceType, EMBEDDINGS_ENABLED
 
 logger = logging.getLogger(__name__)
@@ -570,7 +568,7 @@ def deduplicate_chunks(chunks: list[RetrievedChunk], threshold: float = 0.92, mi
                     break
     
     # Collect kept chunks + remainder
-    result = [c for c, k in zip(chunks_to_compare, keep) if k] + remainder
+    result = [c for c, k in zip(chunks_to_compare, keep, strict=True) if k] + remainder
     
     # Safety: Always keep at least min_keep chunks
     if len(result) < min_keep and len(chunks) >= min_keep:

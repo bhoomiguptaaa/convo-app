@@ -25,13 +25,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app import employee_auth
 from app.core.config import get_settings
+from app.employee_auth import get_employee_from_token
 from app.routes_scoped import (
     EmployeeLoginRequest,
     PINVerifyRequest,
     create_employee_session,
     employee_login,
     get_authenticated_stylist,
-    get_employee_from_token,
     hash_pin,
     scoped_verify_pin,
     verify_pin,

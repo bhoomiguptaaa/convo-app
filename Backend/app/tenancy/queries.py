@@ -21,7 +21,7 @@ Usage:
 from typing import Optional, Sequence, TypeVar, Type
 from datetime import datetime
 
-from sqlalchemy import select, and_, Select
+from sqlalchemy import select, Select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import DeclarativeBase
 

@@ -21,10 +21,11 @@ Usage:
 import logging
 import time
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, Tuple
 
 from fastapi import HTTPException, Request, status
+from starlette.middleware.base import BaseHTTPMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -233,10 +234,6 @@ def rate_limit_dependency(max_requests: int, window_seconds: int = 60):
 # ────────────────────────────────────────────────────────────────
 # Middleware (Optional - for adding headers to all responses)
 # ────────────────────────────────────────────────────────────────
-
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
-
 
 class RateLimitHeadersMiddleware(BaseHTTPMiddleware):
     """

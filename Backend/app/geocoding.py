@@ -15,8 +15,8 @@ Usage:
 """
 
 import logging
+from math import atan2, cos, radians, sin, sqrt
 import os
-from typing import Optional
 import httpx
 
 logger = logging.getLogger(__name__)
@@ -25,8 +25,6 @@ logger = logging.getLogger(__name__)
 # ────────────────────────────────────────────────────────────────
 # Haversine Distance Calculation
 # ────────────────────────────────────────────────────────────────
-
-from math import radians, sin, cos, sqrt, atan2
 
 EARTH_RADIUS_MILES = 3959.0  # Earth's radius in miles
 

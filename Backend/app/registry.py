@@ -23,7 +23,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core.db import get_session
 from .models import Shop, Service
-from .tenancy import LEGACY_DEFAULT_SHOP_ID
 
 
 router = APIRouter(prefix="/registry", tags=["registry"])

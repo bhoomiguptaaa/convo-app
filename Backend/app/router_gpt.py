@@ -29,18 +29,17 @@ Tools for ChatGPT:
 import logging
 import re
 import uuid
-from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Path, Body, status, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Path, status, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core.db import get_session
 from .models import Shop, ShopPhoneNumber, Service, Stylist
-from .geocoding import calculate_distance, geocode_or_lookup
+from .geocoding import calculate_distance
 from .rate_limiter import rate_limit_dependency
 from .router_analytics import track_search, track_delegation
 

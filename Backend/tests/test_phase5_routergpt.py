@@ -8,7 +8,6 @@ Run with: pytest tests/test_phase5_routergpt.py -v
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from datetime import datetime, timezone
 
 import sys
 import os
@@ -414,7 +413,6 @@ class TestRouterGPTSafety:
     
     def test_no_booking_functions_in_router_gpt(self):
         """router_gpt.py should not import or call booking functions."""
-        import ast
         
         router_gpt_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -441,7 +439,6 @@ class TestRouterGPTSafety:
     
     def test_router_gpt_is_read_only(self):
         """RouterGPT should only use SELECT queries, not INSERT/UPDATE/DELETE."""
-        import ast
         
         router_gpt_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -465,13 +462,13 @@ class TestRouterGPTSafety:
             # Allow "DELETE" in comments/strings but not as actual SQL
             if pattern in content:
                 # Check if it's in a comment or docstring
-                lines_with_pattern = [l for l in content.split('\n') if pattern in l]
+                lines_with_pattern = [src_line for src_line in content.split('\n') if pattern in src_line]
                 for line in lines_with_pattern:
                     stripped = line.strip()
                     if not stripped.startswith('#') and not stripped.startswith('"') and not stripped.startswith("'"):
                         # It's actual code, not a comment
                         if pattern == ".add(" or pattern == ".delete(" or pattern == ".commit(":
-                            assert False, f"RouterGPT should not contain '{pattern}' - it must be read-only"
+                            raise AssertionError(f"RouterGPT should not contain '{pattern}' - it must be read-only")
 
 
 # ────────────────────────────────────────────────────────────────

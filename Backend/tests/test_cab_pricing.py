@@ -4,13 +4,11 @@ Tests for cab_pricing module.
 Run with: pytest tests/test_cab_pricing.py -v
 """
 
-import pytest
 from decimal import Decimal
 
 from app.cab_pricing import (
     calculate_cab_price,
     round_up_to_step,
-    PriceCalculation,
 )
 
 

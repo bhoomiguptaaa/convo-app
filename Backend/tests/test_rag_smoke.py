@@ -14,7 +14,7 @@ Or standalone: python Backend/tests/test_rag_smoke.py
 
 import asyncio
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 
 # Allow running as standalone script
 import sys
@@ -63,7 +63,7 @@ class MockSession:
 
 def test_chunking_idempotency():
     """Verify chunking produces identical results on repeated calls."""
-    from app.vector_search import chunk_transcript, compute_content_hash
+    from app.vector_search import chunk_transcript
     
     transcript = """Agent: Hello, thank you for calling Bella Salon.
 Customer: Hi, I'd like to book a haircut for tomorrow.
@@ -76,7 +76,7 @@ Agent: Perfect, I've booked you for 2pm tomorrow."""
     
     assert len(chunks1) == len(chunks2), "Chunk count should be stable"
     
-    for c1, c2 in zip(chunks1, chunks2):
+    for c1, c2 in zip(chunks1, chunks2, strict=True):
         assert c1.content_hash == c2.content_hash, "Content hashes should match"
     
     print("✓ Chunking idempotency: PASS")
@@ -183,8 +183,6 @@ def test_dedup_keeps_minimum():
     """Verify deduplication keeps at least min_keep chunks."""
     from app.rag_enhanced import deduplicate_chunks
     from app.rag import RetrievedChunk
-    from datetime import datetime
-    import uuid
     
     # Create 3 nearly identical chunks
     chunks = [
@@ -219,7 +217,6 @@ def test_dedup_keeps_minimum():
 def test_metrics_anonymization():
     """Verify metrics anonymize PII in query patterns."""
     from app.rag_enhanced import get_metrics_summary, record_metrics, RAGMetrics
-    from datetime import datetime
     
     # Record a metric with PII
     metrics = RAGMetrics(

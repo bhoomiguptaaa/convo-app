@@ -14,8 +14,7 @@ Example:
 """
 
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_UP, ROUND_CEILING
-from typing import Optional
+from decimal import Decimal, ROUND_UP
 
 from .cab_models import CabPricingRule, CabVehicleType
 

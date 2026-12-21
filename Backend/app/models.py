@@ -4,21 +4,28 @@ from enum import Enum
 
 from sqlalchemy import (
     Boolean,
-    Column,
     DateTime,
     Enum as PgEnum,
     ForeignKey,
     Integer,
+    JSON,
+    Numeric,
     String,
+    Text,
     Time,
     UniqueConstraint,
     func,
-    JSON,
-    Text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from .cab_models import (  # noqa: F401
+    CabBooking,
+    CabBookingChannel,
+    CabBookingStatus,
+    CabPricingRule,
+    CabVehicleType,
+)
 from .core.db import Base
 
 
@@ -567,11 +574,6 @@ class CustomerShopProfile(Base):
 # ROUTER ANALYTICS
 # ============================================================================
 
-import uuid
-from sqlalchemy import Numeric
-from sqlalchemy.dialects.postgresql import UUID
-
-
 class RouterAnalytics(Base):
     __tablename__ = "router_analytics"
 
@@ -728,14 +730,6 @@ class AuditLog(Base):
 # ============================================================================
 # These are defined in cab_models.py to maintain isolation.
 # Re-exported here for convenience in imports.
-
-from .cab_models import (
-    CabBooking,
-    CabBookingChannel,
-    CabBookingStatus,
-    CabPricingRule,
-    CabVehicleType,
-)
 
 __all_cab__ = [
     "CabBooking",

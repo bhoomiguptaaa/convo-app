@@ -19,11 +19,10 @@ Usage:
 
 import logging
 import jwt
-import json
 from functools import lru_cache
 from typing import Optional
 
-from fastapi import HTTPException, Header, Depends, status
+from fastapi import HTTPException, Header, status
 import httpx
 
 from .core.config import get_settings
@@ -57,7 +56,7 @@ def fetch_clerk_jwks() -> dict:
             )
             response.raise_for_status()
             jwks_data = response.json()
-            logger.info(f"Successfully fetched JWKS from Clerk API")
+            logger.info("Successfully fetched JWKS from Clerk API")
             return jwks_data
             
     except httpx.HTTPStatusError as e:
@@ -66,13 +65,13 @@ def fetch_clerk_jwks() -> dict:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Unable to fetch Clerk JWKS: HTTP Error {e.response.status_code}"
-        )
+        ) from e
     except Exception as e:
         logger.error(f"Failed to fetch JWKS from Clerk: {e}")
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Unable to fetch Clerk JWKS: {str(e)}"
-        )
+        ) from e
 
 
 def verify_clerk_token(token: str) -> dict:
@@ -124,13 +123,13 @@ def verify_clerk_token(token: str) -> dict:
                 try:
                     from jwt import PyJWK
                     signing_key = PyJWK.from_dict(key).key
-                except ImportError:
+                except ImportError as exc:
                     # Fallback: manually construct key from JWK (for older PyJWT versions)
                     # This should not happen with modern jwt library
                     raise HTTPException(
                         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                         detail="Unable to import PyJWT utilities"
-                    )
+                    ) from exc
                 break
         
         if not signing_key:
@@ -173,7 +172,7 @@ def verify_clerk_token(token: str) -> dict:
         return decoded
         
     except jwt.ExpiredSignatureError as e:
-        logger.warning(f"Token verification failed: Token has expired")
+        logger.warning("Token verification failed: Token has expired")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token has expired",
@@ -187,7 +186,7 @@ def verify_clerk_token(token: str) -> dict:
             unverified = jwt.decode(token, options={"verify_signature": False})
             logger.warning(f"Token issuer: {unverified.get('iss')}, Expected: https://{settings.clerk_frontend_api}")
             logger.warning(f"Token sub (user_id): {unverified.get('sub')}")
-        except:
+        except Exception:
             pass
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

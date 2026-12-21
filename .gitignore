@@ -23,9 +23,11 @@ node_modules/
 *.sqlite
 *.sqlite3
 
-# Python test and coverage artifacts
+# Python test, lint, and coverage artifacts
 .pytest_cache/
+.ruff_cache/
 .coverage
+.coverage.*
 htmlcov/
 
 # Build artifacts

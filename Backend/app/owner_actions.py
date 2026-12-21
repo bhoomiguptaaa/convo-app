@@ -6,11 +6,9 @@ All actions are shop-scoped to ensure proper tenant isolation.
 """
 
 import re
-import json
 import logging
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo
-from typing import Optional, Tuple
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -28,7 +26,6 @@ from .models import (
     PromoDiscountType,
     PromoTriggerPoint,
     Booking,
-    BookingStatus,
 )
 from .owner_chat import OwnerChatResponse
 
@@ -429,7 +426,7 @@ async def execute_create_stylist(
         match = re.search(r"\badd\b\s+([a-z][a-z\s'-]+)", raw_name, re.IGNORECASE)
     if match:
         name = match.group(1).strip()
-        name = re.split(r"\b(from|to|with|at|as)\b", name, 1, flags=re.IGNORECASE)[0].strip()
+        name = re.split(r"\b(from|to|with|at|as)\b", name, maxsplit=1, flags=re.IGNORECASE)[0].strip()
     
     if not name:
         raise ValueError("What's the stylist's name?")

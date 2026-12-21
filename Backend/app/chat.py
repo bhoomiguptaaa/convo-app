@@ -3,7 +3,7 @@ AI Chat module using GPT-4o-mini for conversational appointment booking.
 """
 import json
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core.config import get_settings
-from .customer_memory import get_customer_context, normalize_email, normalize_phone
+from .customer_memory import get_customer_context
 from .models import Service, Stylist, StylistSpecialty
 
 settings = get_settings()
@@ -838,7 +838,7 @@ async def chat_with_ai(
             )
         
         if context_parts:
-            system_prompt += f"\n\nCURRENT BOOKING CONTEXT:\n" + "\n".join(context_parts)
+            system_prompt += "\n\nCURRENT BOOKING CONTEXT:\n" + "\n".join(context_parts)
 
     if customer_email:
         customer_context = await get_customer_context(session, customer_email, shop_id=shop_id)
@@ -912,6 +912,6 @@ async def chat_with_ai(
         print(f"OpenAI API Error: {e}")
         traceback.print_exc()
         return ChatResponse(
-            reply=f"I'm having trouble processing your request. Please try again.",
+            reply="I'm having trouble processing your request. Please try again.",
             action=None
         )

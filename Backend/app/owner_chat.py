@@ -5,7 +5,6 @@ Includes semantic search over call transcripts and booking notes.
 import json
 import re
 from datetime import datetime
-from typing import Any
 from zoneinfo import ZoneInfo
 
 from openai import AsyncOpenAI

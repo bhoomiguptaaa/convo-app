@@ -12,9 +12,8 @@ This module handles:
 import logging
 import re
 from datetime import datetime, timedelta
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional
 from twilio.rest import Client
-from twilio.twiml.messaging_response import MessagingResponse
 
 from .core.config import get_settings
 
@@ -307,7 +306,7 @@ def format_booking_confirmation(
     try:
         dt = datetime.fromisoformat(pickup_time.replace('Z', '+00:00'))
         time_display = dt.strftime("%B %d at %I:%M %p")
-    except:
+    except (AttributeError, TypeError, ValueError):
         time_display = pickup_time
     
     message = f"""✅ *Booking Confirmed!*
@@ -352,7 +351,7 @@ def format_owner_confirmation_message(
     try:
         dt = datetime.fromisoformat(pickup_time.replace('Z', '+00:00'))
         time_display = dt.strftime("%B %d at %I:%M %p")
-    except:
+    except (AttributeError, TypeError, ValueError):
         time_display = pickup_time
     
     message = f"""✅ *Booking Confirmed by Owner!*
@@ -480,7 +479,7 @@ def format_ride_selection_list(bookings: list) -> str:
             else:
                 dt = datetime.fromisoformat(str(booking.pickup_time).replace('Z', '+00:00'))
                 time_display = dt.strftime("%b %d at %I:%M %p")
-        except:
+        except (AttributeError, TypeError, ValueError):
             time_display = str(booking.pickup_time)
         
         # Get status badge

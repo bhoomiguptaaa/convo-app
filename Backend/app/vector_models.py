@@ -24,7 +24,6 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
-from typing import TYPE_CHECKING
 
 from .core.config import get_settings
 

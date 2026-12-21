@@ -240,7 +240,7 @@ async def get_customer_context(
             # Legacy path: no shop_id scoping (backward compatible) - shop_id will be required in Phase 4
             # TODO [Phase 4]: Remove legacy path once all callers pass shop_id
             stylist_result = await session.execute(
-                select(Stylist).where(Stylist.id == customer.preferred_stylist_id)  # noqa: tenant-scoping
+                select(Stylist).where(Stylist.id == customer.preferred_stylist_id)  # tenant-scoping: ignore
             )
         stylist = stylist_result.scalar_one_or_none()
         preferred_stylist_name = stylist.name if stylist else None

@@ -28,7 +28,6 @@ PHASE 2 TODO:
 """
 
 import argparse
-import os
 import re
 import sys
 from dataclasses import dataclass
@@ -113,7 +112,7 @@ IGNORE_PATTERNS = [
     r"# TODO",  # TODO comments
     r"shop_id: int",  # Type annotations
     r"shop_id=shop_id",  # Passing through
-    r"noqa:\s*tenant-scoping",  # Explicit suppression
+    r"(?:noqa|tenant-scoping):\s*(?:tenant-scoping|ignore)",  # Explicit suppression
     r"shop_id=ctx\.shop_id",  # Using context
     r"shop_id=shop\.id",  # Using shop object
     r"\.shop_id ==",  # Filter conditions (likely scoped)

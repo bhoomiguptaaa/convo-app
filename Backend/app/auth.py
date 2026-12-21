@@ -34,11 +34,10 @@ SECURITY:
 import logging
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .core.db import get_session
 from .core.request_context import (
     RequestContext,
     resolve_request_context,
@@ -125,7 +124,7 @@ async def get_current_user_id(
         )
     
     if not authorization.startswith("Bearer "):
-        logger.warning(f"Auth failed: Invalid Authorization header format")
+        logger.warning("Auth failed: Invalid Authorization header format")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid Authorization header format. Expected: Bearer <token>",
@@ -135,7 +134,7 @@ async def get_current_user_id(
     try:
         from .clerk_auth import verify_clerk_token
         token = authorization.split(" ", 1)[1]
-        logger.debug(f"🔐 Verifying JWT token...")
+        logger.debug("🔐 Verifying JWT token...")
         user_data = verify_clerk_token(token)
         user_id = user_data.get("sub")
         
@@ -159,7 +158,7 @@ async def get_current_user_id(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token. Please sign in again.",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from e
 
 
 async def get_optional_user_id(
@@ -267,12 +266,12 @@ async def require_shop_role(
     member_role_upper = member.role.upper() if isinstance(member.role, str) else member.role
     try:
         user_role = ShopMemberRole(member_role_upper)
-    except ValueError:
+    except ValueError as e:
         logger.warning(f"Invalid role '{member.role}' for user {user_id} in shop {ctx.shop_id}")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Invalid role configuration. Please contact support.",
-        )
+            detail="Invalid role configuration. Please contact support.",
+        ) from e
     allowed_role_values = [r.value if isinstance(r, ShopMemberRole) else r for r in allowed_roles]
     
     if user_role.value not in allowed_role_values:

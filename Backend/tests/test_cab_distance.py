@@ -7,7 +7,6 @@ Run with: pytest tests/test_cab_distance.py -v
 import pytest
 from decimal import Decimal
 from unittest.mock import patch, MagicMock, AsyncMock
-import httpx
 
 from app import cab_distance
 from app.cab_distance import (
@@ -15,7 +14,6 @@ from app.cab_distance import (
     get_route_metrics_mock,
     RouteMetrics,
     RouteError,
-    METERS_PER_MILE,
 )
 
 

@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.models import Shop, ShopPhoneNumber, ShopMember, ShopMemberRole
-from app.auth import AUDIT_MEMBER_ADDED, AUDIT_SHOP_CREATED, get_current_user_id, log_audit
+from app.auth import AUDIT_SHOP_CREATED, get_current_user_id, log_audit
 
 router = APIRouter()
 

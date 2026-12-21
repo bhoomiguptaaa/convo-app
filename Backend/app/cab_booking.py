@@ -27,7 +27,7 @@ from .cab_models import (
     CabPricingRule,
     CabVehicleType,
 )
-from .cab_distance import get_route_metrics, RouteError, get_route_metrics_mock
+from .cab_distance import get_route_metrics, get_route_metrics_mock
 from .cab_pricing import calculate_cab_price
 from .core.config import get_settings
 
@@ -276,7 +276,7 @@ async def calculate_route_and_price(
         logger.warning("Using mock distance service (GOOGLE_MAPS_API_KEY not set)")
         route = await get_route_metrics_mock(pickup_text, drop_text)
     else:
-        logger.info(f"Using Google Maps API for distance calculation")
+        logger.info("Using Google Maps API for distance calculation")
         route = await get_route_metrics(pickup_text, drop_text)
     
     # Get vehicle multiplier

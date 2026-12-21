@@ -10,19 +10,17 @@ These tests verify that tenant isolation is enforced:
 Run with: pytest tests/test_tenant_isolation.py -v
 """
 
+from dataclasses import FrozenInstanceError
 import pytest
-from datetime import datetime, timezone
-from unittest.mock import patch, AsyncMock
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 # Import the models and helpers we're testing
 import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from app.models import Service, Stylist, Promo, Shop, PromoType, PromoDiscountType, PromoTriggerPoint
+from app.models import Service, Stylist
 from app.tenancy.context import ShopContext, ShopResolutionSource
 
 
@@ -79,7 +77,7 @@ class TestShopContext:
     
     def test_shop_context_is_immutable(self, shop_a_context):
         """ShopContext should be frozen (immutable)."""
-        with pytest.raises(Exception):  # FrozenInstanceError
+        with pytest.raises(FrozenInstanceError):
             shop_a_context.shop_id = 999
     
     def test_shop_context_default_values(self):

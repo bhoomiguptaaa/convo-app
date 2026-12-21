@@ -47,8 +47,7 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Sequence
+from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,10 +57,8 @@ from .core.config import get_settings
 # Import shared types and conditional model from vector_models
 from .vector_models import (
     SourceType,
-    EmbeddedChunk,
     EMBEDDINGS_ENABLED,
     EMBEDDING_MODEL,
-    EMBEDDING_DIMENSION,
     MAX_CHUNK_TOKENS,
     CHUNK_OVERLAP_TOKENS,
     CHARS_PER_TOKEN,
@@ -523,7 +520,7 @@ async def ingest_chunks(
     
     # Insert new chunks
     inserted = 0
-    for (original_index, chunk), embedding in zip(chunks_to_embed, embeddings):
+    for (_original_index, chunk), embedding in zip(chunks_to_embed, embeddings, strict=True):
         # Format embedding as pgvector string
         embedding_str = "[" + ",".join(str(v) for v in embedding) + "]"
         

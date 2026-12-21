@@ -14,7 +14,6 @@ All endpoints are designed to be:
 
 import uuid
 import secrets
-import hashlib
 import hmac
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
@@ -23,7 +22,7 @@ from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Header, status, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core.config import get_settings
@@ -166,7 +165,7 @@ def parse_slot_id(slot_id: str) -> tuple[int, datetime]:
         start_time_utc = datetime.strptime(time_str, "%Y%m%dT%H%M").replace(tzinfo=timezone.utc)
         return stylist_id, start_time_utc
     except (ValueError, IndexError) as e:
-        raise ValueError(f"Invalid slot_id format: {e}")
+        raise ValueError(f"Invalid slot_id format: {e}") from e
 
 
 def cleanup_expired_quotes():
@@ -270,7 +269,7 @@ class AvailabilityRequest(BaseModel):
         except ValueError as e:
             if "Date cannot be in the past" in str(e):
                 raise
-            raise ValueError("Date must be in YYYY-MM-DD format")
+            raise ValueError("Date must be in YYYY-MM-DD format") from e
         return v
 
 
@@ -305,8 +304,8 @@ class QuoteRequest(BaseModel):
             return v
         try:
             datetime.strptime(v, "%Y-%m-%d")
-        except ValueError:
-            raise ValueError("Date must be in YYYY-MM-DD format")
+        except ValueError as err:
+            raise ValueError("Date must be in YYYY-MM-DD format") from err
         return v
 
     @field_validator('start_time')
@@ -321,8 +320,8 @@ class QuoteRequest(BaseModel):
             hour, minute = int(parts[0]), int(parts[1])
             if not (0 <= hour <= 23 and 0 <= minute <= 59):
                 raise ValueError()
-        except (ValueError, IndexError):
-            raise ValueError("Time must be in HH:MM format (24-hour)")
+        except (ValueError, IndexError) as err:
+            raise ValueError("Time must be in HH:MM format (24-hour)") from err
         return v
 
     @field_validator('customer_name')
@@ -651,11 +650,11 @@ async def check_availability(
     # Validate date format
     try:
         local_date = datetime.strptime(date, "%Y-%m-%d").date()
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid date format. Use YYYY-MM-DD.",
-        )
+        ) from err
     
     # Check if date is in the past
     tz = get_local_tz()
@@ -845,7 +844,6 @@ async def create_booking_quote(
     
     tz = get_local_tz()
     now_utc = datetime.now(timezone.utc)
-    now_local = datetime.now(tz)
     
     # Resolve slot information - either from slot_id or from date/time/stylist
     if request.slot_id:
@@ -856,7 +854,7 @@ async def create_booking_quote(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid slot_id: {e}",
-            )
+            ) from e
         
         # Get the local date/time from the parsed UTC time
         local_dt = start_at_utc.astimezone(tz)
@@ -869,21 +867,21 @@ async def create_booking_quote(
         # Parse date
         try:
             local_date = datetime.strptime(request.date, "%Y-%m-%d").date()
-        except ValueError:
+        except ValueError as err:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid date format. Use YYYY-MM-DD.",
-            )
+            ) from err
         
         # Parse time
         try:
             hour, minute = map(int, request.start_time.split(':'))
             local_time_obj = time(hour=hour, minute=minute)
-        except Exception:
+        except Exception as err:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid time format. Use HH:MM (24-hour).",
-            )
+            ) from err
         
         # Convert to UTC
         start_at_utc = to_utc_from_local(local_date, local_time_obj)
@@ -1128,10 +1126,9 @@ async def confirm_booking_quote(
                 detail="Sorry, this slot was just booked by another customer. Please choose a different time.",
             )
     
-    # Create or get customer
-    customer = None
+    # Ensure customer record exists
     if quote.customer_email or quote.customer_phone:
-        customer = await get_or_create_customer_by_identity(
+        await get_or_create_customer_by_identity(
             session,
             quote.customer_email,
             quote.customer_phone,
@@ -1193,11 +1190,11 @@ async def get_booking_details(
     """
     try:
         booking_uuid = uuid.UUID(booking_id)
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid booking ID format.",
-        )
+        ) from err
     
     result = await session.execute(
         select(Booking, Service, Stylist)

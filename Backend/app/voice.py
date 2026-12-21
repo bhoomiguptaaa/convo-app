@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from enum import Enum
 from typing import Any
@@ -1060,9 +1060,6 @@ async def handle_get_time_and_stylist(call_sid: str, speech: str) -> VoiceRespon
         )
         session = get_session(call_sid)
     
-    # Check for "any" or "whoever" or just wants availability
-    wants_any = any(w in speech.lower() for w in ["any", "anyone", "whoever", "available", "what's available", "show me"])
-    
     # Fetch availability
     async with AsyncSessionLocal() as db:
         slots = await fetch_availability(
@@ -1151,7 +1148,6 @@ async def handle_hold_slot(call_sid: str, speech: str) -> VoiceResponse:
     # Convert UTC time to local time for the hold request
     tz = ZoneInfo(settings.chat_timezone)
     time_24 = None
-    local_hour = None
     
     if isinstance(start_time, str) and "T" in start_time:
         # Parse ISO format UTC time
@@ -1160,18 +1156,15 @@ async def handle_hold_slot(call_sid: str, speech: str) -> VoiceResponse:
             utc_dt = dt.fromisoformat(start_time.replace("Z", "+00:00"))
             local_dt = utc_dt.astimezone(tz)
             time_24 = f"{local_dt.hour:02d}:{local_dt.minute:02d}"
-            local_hour = local_dt.hour
         except Exception as e:
             logger.error(f"Failed to parse start_time: {start_time}, error: {e}")
     elif hasattr(start_time, 'astimezone'):
         # It's a datetime object with timezone
         local_dt = start_time.astimezone(tz)
         time_24 = f"{local_dt.hour:02d}:{local_dt.minute:02d}"
-        local_hour = local_dt.hour
     elif hasattr(start_time, 'hour'):
         # It's a datetime object without timezone (assume UTC)
         time_24 = f"{start_time.hour:02d}:{start_time.minute:02d}"
-        local_hour = start_time.hour
     
     if not time_24:
         logger.error(f"Could not parse start_time: {start_time}, type: {type(start_time)}")
@@ -1299,7 +1292,7 @@ async def twilio_voice(request: Request) -> Response:
     logger.info(f"Voice call started: {call_sid}, To: {to_number}")
     
     # Initialize session
-    session = get_session(call_sid)
+    get_session(call_sid)
     
     # PHASE 4: Strict shop resolution from Twilio To number (no fallback)
     shop_name = None
