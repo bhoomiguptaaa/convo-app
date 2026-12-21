@@ -1,18 +1,13 @@
 "use client";
 
-/**
- * PromosTab - Promotions list and management UI
- * Extracted from legacy /owner/page.tsx
- */
-
 import React from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Tag, Plus, Pause, Play, Trash2 } from "lucide-react";
+import { Pause, Play, Plus, Tag, Trash2 } from "lucide-react";
+import { Badge, Button, Card } from "@/components/ui";
 import type { OwnerPromo, OwnerService } from "@/lib/owner-types";
 import {
-  formatPromoType,
   formatPromoDiscount,
   formatPromoTrigger,
+  formatPromoType,
   formatPromoWindow,
 } from "@/lib/owner-utils";
 
@@ -57,6 +52,7 @@ export function PromosTab({
 }: PromosTabProps) {
   const safePromos = Array.isArray(promos) ? promos : [];
   const safeServices = Array.isArray(services) ? services : [];
+
   const handleRemove = async (promoId: number) => {
     const confirmDelete = window.confirm(
       "Are you sure you want to permanently remove this promotion?"
@@ -67,122 +63,114 @@ export function PromosTab({
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="glass-card rounded-2xl p-6 border border-white/5"
-    >
+    <Card className="p-6">
       <div className="flex items-start justify-between gap-3 mb-4">
         <div>
-          <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Tag className="w-4 h-4 text-[#ec4899]" />
+          <h2 className="text-sm font-semibold text-slate-50 flex items-center gap-2">
+            <Tag className="w-4 h-4 text-indigo-300" aria-hidden="true" />
             Current promotions
           </h2>
-          <p className="text-xs text-gray-500">Live view from the database.</p>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Live view from the database.
+          </p>
         </div>
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={onOpenWizard}
-          className="px-3 py-2 rounded-full btn-neon text-xs flex items-center gap-1"
-        >
-          <Plus className="w-3 h-3" />
+        <Button type="button" variant="primary" size="sm" onClick={onOpenWizard}>
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
           Add
-        </motion.button>
+        </Button>
       </div>
 
       <div className="space-y-3">
         {safePromos.length === 0 && (
-          <div className="text-xs text-gray-500 text-center py-8">
+          <div className="text-xs text-slate-400 text-center py-8">
             No promotions configured yet.
             <br />
-            <span className="text-[#ec4899]">Click &quot;Add&quot; to create one!</span>
+            <span className="text-indigo-300">
+              Click &quot;Add&quot; to create one!
+            </span>
           </div>
         )}
+
         {safePromos.map((promo) => (
-          <motion.div
+          <div
             key={promo.id}
-            whileHover={{ scale: 1.01 }}
-            className="glass rounded-xl p-3 border border-white/5 hover:border-[#ec4899]/30 transition-all cursor-pointer"
+            className="rounded-xl p-4 bg-[#182034] border border-slate-700/80 hover:border-slate-600 transition-colors cursor-pointer"
             onClick={() =>
               onSetActionOpenId(actionOpenId === promo.id ? null : promo.id)
             }
             role="button"
             tabIndex={0}
             onKeyDown={(event) => {
-              if (event.key === "Enter") {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
                 onSetActionOpenId(actionOpenId === promo.id ? null : promo.id);
               }
             }}
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-sm font-medium text-white">
+                <p className="text-sm font-semibold text-slate-50">
                   {formatPromoType(promo.type)}
                 </p>
-                <p className="text-xs text-gray-400 mt-1">
+                <p className="text-xs text-slate-300 mt-1">
                   {formatPromoDiscount(promo)} · {formatPromoTrigger(promo.trigger_point)}
                 </p>
-                <p className="text-[11px] text-gray-500 mt-1">
+                <p className="text-xs text-slate-400 mt-1">
                   {formatPromoWindow(promo)}
                 </p>
                 {formatPromoServices(promo, safeServices) && (
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-xs text-slate-400 mt-0.5">
                     {formatPromoServices(promo, safeServices)}
                   </p>
                 )}
-                <p className="text-[11px] text-gray-600 mt-1">ID: {promo.id}</p>
+                <p className="text-xs font-mono text-slate-400 mt-1">
+                  ID: {promo.id}
+                </p>
               </div>
-              <span
-                className={`text-[11px] px-2 py-1 rounded-full ${
-                  promo.active
-                    ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                    : "glass border border-white/10 text-gray-500"
-                }`}
-              >
+              <Badge variant={promo.active ? "success" : "neutral"}>
                 {promo.active ? "Active" : "Paused"}
-              </span>
+              </Badge>
             </div>
-            <AnimatePresence>
-              {actionOpenId === promo.id && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  className="mt-3 flex flex-wrap gap-2"
+
+            {actionOpenId === promo.id && (
+              <div className="mt-3 pt-3 border-t border-slate-700/80 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onToggleActive(promo);
+                  }}
+                  disabled={actionLoading}
                 >
-                  <button
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onToggleActive(promo);
-                    }}
-                    disabled={actionLoading}
-                    className="px-3 py-1.5 rounded-full text-xs glass border border-white/10 hover:bg-white/10 text-white disabled:opacity-60 flex items-center gap-1 transition-all"
-                  >
-                    {promo.active ? (
-                      <Pause className="w-3 h-3" />
-                    ) : (
-                      <Play className="w-3 h-3" />
-                    )}
-                    {promo.active ? "Pause" : "Activate"}
-                  </button>
-                  <button
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      handleRemove(promo.id);
-                    }}
-                    disabled={actionLoading}
-                    className="px-3 py-1.5 rounded-full text-xs bg-red-500/20 border border-red-500/30 text-red-400 hover:bg-red-500/30 disabled:opacity-60 flex items-center gap-1 transition-all"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    Remove
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
+                  {promo.active ? (
+                    <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {promo.active ? "Pause" : "Activate"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleRemove(promo.id);
+                  }}
+                  disabled={actionLoading}
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Remove
+                </Button>
+              </div>
+            )}
+          </div>
         ))}
       </div>
-    </motion.div>
+    </Card>
   );
 }
+
+export default PromosTab;

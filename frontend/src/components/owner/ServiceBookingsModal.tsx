@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
 import { X } from "lucide-react";
+import { Badge } from "@/components/ui";
 import type { ServiceBooking } from "@/hooks/useOwnerServiceBookings";
 import {
   formatDateInTimeZone,
@@ -35,71 +35,98 @@ export function ServiceBookingsModal({
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 overlay">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        className="glass-strong rounded-2xl shadow-neon p-6 max-w-2xl w-full relative max-h-[80vh] flex flex-col border border-white/10"
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="service-bookings-modal-title"
+        className="bg-[#111726] border border-slate-800/90 rounded-2xl shadow-2xl p-6 max-w-2xl w-full relative max-h-[80vh] flex flex-col"
       >
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
+          aria-label="Close service bookings dialog"
+          className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[#182034] text-slate-400 hover:text-slate-50 transition-colors cursor-pointer"
         >
-          <X className="w-5 h-5" />
+          <X className="w-5 h-5" aria-hidden="true" />
         </button>
-        <div className="mb-4">
-          <h3 className="text-lg font-semibold text-white">{serviceName}</h3>
-          <p className="text-xs text-gray-400">
+
+        <div className="mb-4 pr-8">
+          <h3
+            id="service-bookings-modal-title"
+            className="text-lg font-semibold text-slate-50"
+          >
+            {serviceName}
+          </h3>
+          <p className="text-xs text-slate-300 mt-0.5">
             Upcoming bookings (next 7 days · {tzLabel})
           </p>
         </div>
-        <div className="flex-1 overflow-y-auto space-y-2 scrollbar-hide">
+
+        <div className="flex-1 overflow-y-auto space-y-2.5 scrollbar-hide">
           {loading ? (
-            <div className="text-sm text-gray-500 text-center py-8">
-              <div className="spinner mx-auto mb-2" />
+            <div className="text-sm text-slate-300 text-center py-8">
+              <div className="spinner mx-auto mb-2" aria-hidden="true" />
               Loading...
             </div>
           ) : safeBookings.length === 0 ? (
-            <div className="text-sm text-gray-500 text-center py-8">No bookings found</div>
+            <div className="text-sm text-slate-400 text-center py-8">
+              No bookings found
+            </div>
           ) : (
             safeBookings.map((booking) => {
-              const dateStr = formatDateInTimeZone(booking.start_time, activeTimeZone, {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-              });
-              const timeStr = `${formatTimeInTimeZone(booking.start_time, activeTimeZone)} - ${formatTimeInTimeZone(booking.end_time, activeTimeZone)} ${tzLabel}`;
+              const dateStr = formatDateInTimeZone(
+                booking.start_time,
+                activeTimeZone,
+                {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                }
+              );
+              const timeStr = `${formatTimeInTimeZone(
+                booking.start_time,
+                activeTimeZone
+              )} - ${formatTimeInTimeZone(
+                booking.end_time,
+                activeTimeZone
+              )} ${tzLabel}`;
 
               return (
                 <div
                   key={booking.id}
-                  className="glass rounded-xl p-3 hover:bg-white/5 transition-colors border border-white/5"
+                  className="rounded-xl p-3.5 bg-[#182034] border border-slate-700/80"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex-1">
                       <div className="flex items-center gap-2 mb-1">
-                        <p className="text-sm font-medium text-white">
+                        <p className="text-sm font-medium text-slate-50">
                           {booking.customer_name || "Guest"}
                         </p>
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full ${
+                        <Badge
+                          variant={
                             booking.status === "CONFIRMED"
-                              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                              : "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30"
-                          }`}
+                              ? "success"
+                              : "warning"
+                          }
                         >
                           {booking.status}
-                        </span>
+                        </Badge>
                       </div>
-                      <p className="text-xs text-gray-400 mb-1">
+                      <p className="text-xs text-slate-300 mb-1">
                         {dateStr} · {timeStr}
                       </p>
-                      <p className="text-xs text-gray-500">Stylist: {booking.stylist_name}</p>
+                      <p className="text-xs text-slate-400">
+                        Stylist: {booking.stylist_name}
+                      </p>
                       {booking.customer_email && (
-                        <p className="text-xs text-gray-600 mt-1">{booking.customer_email}</p>
+                        <p className="text-xs text-slate-400 mt-1">
+                          {booking.customer_email}
+                        </p>
                       )}
                       {booking.customer_phone && (
-                        <p className="text-xs text-gray-600">{booking.customer_phone}</p>
+                        <p className="text-xs text-slate-400">
+                          {booking.customer_phone}
+                        </p>
                       )}
                     </div>
                   </div>
@@ -108,27 +135,29 @@ export function ServiceBookingsModal({
             })
           )}
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }
 
-// Badge button for service cards
 interface ServiceBookingBadgeProps {
   count: number;
   onClick: () => void;
 }
 
-export function ServiceBookingBadge({ count, onClick }: ServiceBookingBadgeProps) {
+export function ServiceBookingBadge({
+  count,
+  onClick,
+}: ServiceBookingBadgeProps) {
   return (
     <button
       type="button"
       onClick={() => count > 0 && onClick()}
       disabled={count === 0}
-      className={`text-[11px] px-2 py-1 rounded-full transition-all ${
+      className={`text-xs px-2.5 py-1 rounded-full transition-colors ${
         count > 0
-          ? "bg-[#00d4ff]/10 text-[#00d4ff] hover:bg-[#00d4ff]/20 cursor-pointer border border-[#00d4ff]/30"
-          : "glass border border-white/10 text-gray-600 cursor-default"
+          ? "bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/25 cursor-pointer"
+          : "bg-[#182034] border border-slate-700/80 text-slate-400 cursor-default"
       }`}
     >
       {count > 0 ? `${count} booking${count === 1 ? "" : "s"}` : "none"}

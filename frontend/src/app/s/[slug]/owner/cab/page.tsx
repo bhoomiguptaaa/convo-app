@@ -1,51 +1,62 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { useAuth } from "@clerk/nextjs";
+import { SignOutButton, useAuth } from "@clerk/nextjs";
 import {
-  Car,
-  MapPin,
-  Clock,
-  Check,
-  X,
+  AlertCircle,
   ArrowLeft,
-  RefreshCw,
-  ChevronRight,
-  Plane,
-  Users,
   Briefcase,
   Calendar,
-  AlertCircle,
+  Car,
+  Check,
+  ChevronRight,
+  Clock,
   Edit2,
-  User,
-  Plus,
-  Phone,
-  WifiOff,
-  ShieldOff,
-  ServerOff,
+  Loader2,
   LogOut,
+  MapPin,
+  Phone,
+  Plane,
+  Plus,
+  RefreshCw,
+  ServerOff,
   Settings,
+  ShieldOff,
+  User,
+  Users,
+  WifiOff,
+  X,
 } from "lucide-react";
+import { CabSummaryBar } from "@/components/owner/CabSummaryBar";
+import { PricingSettings } from "@/components/owner/PricingSettings";
 import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  PortalHeader,
+  SegmentedControl,
+  Textarea,
+  type SegmentedOption,
+} from "@/components/ui";
+import {
+  apiFetch,
   getShopBySlug,
   getShopInfo,
-  apiFetch,
   isApiError,
   type Shop,
 } from "@/lib/api";
-import { CabSummaryBar } from "@/components/owner/CabSummaryBar";
-import { PricingSettings } from "@/components/owner/PricingSettings";
 import { DEFAULT_SHOP_TIMEZONE, normalizeTimeZone } from "@/lib/timezone";
-import { SignOutButton } from "@clerk/nextjs";
 
-// Error types for structured error handling
-type ErrorType = "auth" | "permission" | "not_found" | "network" | "server" | "validation" | null;
-
-// ──────────────────────────────────────────────────────────
-// Types
-// ──────────────────────────────────────────────────────────
+type ErrorType =
+  | "auth"
+  | "permission"
+  | "not_found"
+  | "network"
+  | "server"
+  | "validation"
+  | null;
 
 interface CabOwner {
   id: string;
@@ -121,11 +132,10 @@ interface AssignDriverResponse {
 
 type TabType = "requests" | "rides" | "drivers";
 
-// ──────────────────────────────────────────────────────────
-// Helper Functions
-// ──────────────────────────────────────────────────────────
-
-function formatDate(dateStr: string, timeZone: string = DEFAULT_SHOP_TIMEZONE): string {
+function formatDate(
+  dateStr: string,
+  timeZone: string = DEFAULT_SHOP_TIMEZONE
+): string {
   const date = new Date(dateStr);
   return date.toLocaleDateString("en-US", {
     timeZone: normalizeTimeZone(timeZone),
@@ -150,20 +160,27 @@ function formatVehicleType(type: string): string {
   }
 }
 
-// ──────────────────────────────────────────────────────────
-// Error Classification Helper
-// ──────────────────────────────────────────────────────────
-
 function getErrorMessage(detail: unknown): string {
-  if (typeof detail === 'string') return detail;
-  if (detail === null || detail === undefined) return 'An error occurred';
+  if (typeof detail === "string") return detail;
+  if (detail === null || detail === undefined) return "An error occurred";
   if (Array.isArray(detail)) {
-    // Pydantic validation errors come as array
-    return detail.map(e => typeof e === 'object' ? ((e as Record<string, unknown>).msg as string) || JSON.stringify(e) : String(e)).join(', ');
+    return detail
+      .map((e) =>
+        typeof e === "object"
+          ? ((e as Record<string, unknown>).msg as string) ||
+            JSON.stringify(e)
+          : String(e)
+      )
+      .join(", ");
   }
-  if (typeof detail === 'object') {
+  if (typeof detail === "object") {
     const obj = detail as Record<string, unknown>;
-    return (obj.message as string) || (obj.msg as string) || (obj.error as string) || JSON.stringify(detail);
+    return (
+      (obj.message as string) ||
+      (obj.msg as string) ||
+      (obj.error as string) ||
+      JSON.stringify(detail)
+    );
   }
   return String(detail);
 }
@@ -175,7 +192,11 @@ function classifyError(err: unknown): { type: ErrorType; message: string } {
       case 401:
         return { type: "auth", message: "Please log in to access this page." };
       case 403:
-        return { type: "permission", message: message || "You don't have permission to access this shop." };
+        return {
+          type: "permission",
+          message:
+            message || "You don't have permission to access this shop.",
+        };
       case 404:
         return { type: "not_found", message: message || "Resource not found." };
       case 422:
@@ -184,7 +205,10 @@ function classifyError(err: unknown): { type: ErrorType; message: string } {
         return { type: "network", message: "Backend server is unavailable." };
       default:
         if (err.status >= 500) {
-          return { type: "server", message: message || "Server error occurred." };
+          return {
+            type: "server",
+            message: message || "Server error occurred.",
+          };
         }
         return { type: "server", message: message || "Request failed." };
     }
@@ -192,29 +216,25 @@ function classifyError(err: unknown): { type: ErrorType; message: string } {
   if (err instanceof Error) {
     return { type: "network", message: err.message };
   }
-  return { type: "network", message: "Network error. Please check your connection." };
+  return {
+    type: "network",
+    message: "Network error. Please check your connection.",
+  };
 }
-
-// ──────────────────────────────────────────────────────────
-// Component
-// ──────────────────────────────────────────────────────────
 
 export default function CabManagementPage() {
   const params = useParams();
   const router = useRouter();
   const slug = params.slug as string;
 
-  // Clerk Auth
   const { isLoaded: authLoaded, isSignedIn, userId: clerkUserId } = useAuth();
-
-  // Auth & Shop State - Clerk user ID only
   const userId = authLoaded && isSignedIn ? clerkUserId ?? null : null;
+
   const [shop, setShop] = useState<Shop | null>(null);
   const [shopLoading, setShopLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authErrorType] = useState<ErrorType>(null);
 
-  // Tab & Data State
   const [activeTab, setActiveTab] = useState<TabType>("rides");
   const [requests, setRequests] = useState<CabBooking[]>([]);
   const [rides, setRides] = useState<CabBooking[]>([]);
@@ -223,33 +243,26 @@ export default function CabManagementPage() {
   const [error, setError] = useState<string | null>(null);
   const [errorType, setErrorType] = useState<ErrorType>(null);
 
-  // Modal State
-  const [selectedBooking, setSelectedBooking] = useState<CabBooking | null>(null);
+  const [selectedBooking, setSelectedBooking] = useState<CabBooking | null>(
+    null
+  );
   const [actionLoading, setActionLoading] = useState(false);
   const [priceOverrideValue, setPriceOverrideValue] = useState("");
   const [showPriceOverride, setShowPriceOverride] = useState(false);
   const [showPricingModal, setShowPricingModal] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [showRejectModal, setShowRejectModal] = useState(false);
-  
-  // Driver Modal State
+
   const [showAddDriverModal, setShowAddDriverModal] = useState(false);
   const [newDriverName, setNewDriverName] = useState("");
   const [newDriverPhone, setNewDriverPhone] = useState("");
   const [newDriverWhatsapp, setNewDriverWhatsapp] = useState("");
   const [driverLoading, setDriverLoading] = useState(false);
-  
-  // Driver Schedule State
+
   const [selectedDriver, setSelectedDriver] = useState<CabDriver | null>(null);
   const [driverBookings, setDriverBookings] = useState<CabBooking[]>([]);
   const [driverBookingsLoading, setDriverBookingsLoading] = useState(false);
-  
-  // Driver Assignment State
   const [selectedDriverId, setSelectedDriverId] = useState<string>("");
-
-  // ──────────────────────────────────────────────────────────
-  // Load Shop Info
-  // ──────────────────────────────────────────────────────────
 
   useEffect(() => {
     async function loadShop() {
@@ -257,16 +270,11 @@ export default function CabManagementPage() {
       setAuthError(null);
 
       try {
-        // Check if this is actually a cab service shop
         const shopInfo = await getShopInfo(slug);
-        
-        // If NOT a cab service, redirect to regular barber dashboard
         if (!shopInfo.is_cab_service) {
-          console.log(`[Cab Dashboard] Shop is not a cab service, redirecting to /s/${slug}/owner`);
           router.replace(`/s/${slug}/owner`);
           return;
         }
-        
         const shopData = await getShopBySlug(slug);
         setShop(shopData);
         setShopLoading(false);
@@ -282,7 +290,6 @@ export default function CabManagementPage() {
     }
   }, [slug, router]);
 
-  // Check if cab owner exists for this shop
   useEffect(() => {
     async function checkCabOwner() {
       if (!userId || !shop) return;
@@ -291,24 +298,17 @@ export default function CabManagementPage() {
         await apiFetch<CabOwner>(`/s/${slug}/owner/cab/owner`);
       } catch (err) {
         if (isApiError(err) && err.status === 404) {
-          // No cab owner - this is expected for shops without cab services
-          // Don't log error as it's not actually an error condition
           router.push(`/s/${slug}/owner/cab/setup`);
           return;
         }
-        // Only log unexpected errors
         console.error("Error checking cab owner:", err);
       }
     }
-    
+
     if (userId && shop) {
       checkCabOwner();
     }
   }, [slug, userId, shop, router]);
-
-  // ──────────────────────────────────────────────────────────
-  // Data Fetching
-  // ──────────────────────────────────────────────────────────
 
   const fetchRequests = useCallback(async () => {
     if (!userId) return;
@@ -317,34 +317,12 @@ export default function CabManagementPage() {
     setErrorType(null);
 
     try {
-      const data: CabBookingListResponse = await apiFetch(`/s/${slug}/owner/cab/requests`);
-      // Map booking_id to id for compatibility with the UI
+      const data: CabBookingListResponse = await apiFetch(
+        `/s/${slug}/owner/cab/requests`
+      );
       const mappedItems: CabBooking[] = data.items.map((item: RawCabBooking) => ({
-        id: item.booking_id || item.id || "",  // Use booking_id from API, fallback to id
-        pickup_text: item.pickup_text,
-        drop_text: item.drop_text,
-        pickup_time: item.pickup_time,
-        vehicle_type: item.vehicle_type,
-        flight_number: item.flight_number,
-        passengers: item.passengers,
-        luggage: item.luggage,
-        customer_name: item.customer_name,
-        customer_email: item.customer_email,
-        customer_phone: item.customer_phone,
-        distance_miles: item.distance_miles,
-        duration_minutes: item.duration_minutes,
-        raw_price: item.raw_price,
-        final_price: item.final_price,
-        original_price: item.original_price,
-        price_override: item.price_override,
-        status: item.status,
-        created_at: item.created_at,
-        confirmed_at: item.confirmed_at,
-        rejected_at: item.rejected_at,
-        rejection_reason: item.rejection_reason,
-        assigned_driver_id: item.assigned_driver_id,
-        assigned_driver: item.assigned_driver,
-        assigned_at: item.assigned_at,
+        ...item,
+        id: item.booking_id || item.id || "",
       }));
       setRequests(mappedItems);
     } catch (err) {
@@ -368,33 +346,9 @@ export default function CabManagementPage() {
       const data: CabBookingListResponse = await apiFetch(
         `/s/${slug}/owner/cab/rides?upcoming_only=true`
       );
-      // Map booking_id to id for compatibility with the UI
       const mappedItems: CabBooking[] = data.items.map((item: RawCabBooking) => ({
-        id: item.booking_id || item.id || "",  // Use booking_id from API, fallback to id
-        pickup_text: item.pickup_text,
-        drop_text: item.drop_text,
-        pickup_time: item.pickup_time,
-        vehicle_type: item.vehicle_type,
-        flight_number: item.flight_number,
-        passengers: item.passengers,
-        luggage: item.luggage,
-        customer_name: item.customer_name,
-        customer_email: item.customer_email,
-        customer_phone: item.customer_phone,
-        distance_miles: item.distance_miles,
-        duration_minutes: item.duration_minutes,
-        raw_price: item.raw_price,
-        final_price: item.final_price,
-        original_price: item.original_price,
-        price_override: item.price_override,
-        status: item.status,
-        created_at: item.created_at,
-        confirmed_at: item.confirmed_at,
-        rejected_at: item.rejected_at,
-        rejection_reason: item.rejection_reason,
-        assigned_driver_id: item.assigned_driver_id,
-        assigned_driver: item.assigned_driver,
-        assigned_at: item.assigned_at,
+        ...item,
+        id: item.booking_id || item.id || "",
       }));
       setRides(mappedItems);
     } catch (err) {
@@ -413,65 +367,72 @@ export default function CabManagementPage() {
     setDriverLoading(true);
 
     try {
-      const data = await apiFetch<{ items: CabDriver[] }>(`/s/${slug}/owner/cab/drivers`);
+      const data = await apiFetch<{ items: CabDriver[] }>(
+        `/s/${slug}/owner/cab/drivers`
+      );
       setDrivers(data.items || []);
     } catch (err) {
       console.error("Error fetching drivers:", err);
-      // Don't block UI for driver fetch errors
     } finally {
       setDriverLoading(false);
     }
   }, [slug, userId]);
 
-  const fetchDriverBookings = useCallback(async (driverId: string) => {
-    if (!userId) return;
-    setDriverBookingsLoading(true);
+  const fetchDriverBookings = useCallback(
+    async (driverId: string) => {
+      if (!userId) return;
+      setDriverBookingsLoading(true);
 
-    try {
-      const data = await apiFetch<{ items: RawCabBooking[] }>(
-        `/s/${slug}/owner/cab/drivers/${driverId}/bookings?upcoming_only=false`
-      );
-      const items: CabBooking[] = (data.items || []).map((item: RawCabBooking) => ({
-        ...item,
-        id: item.id || item.booking_id || "", // normalize legacy booking_id field
-      }));
-      setDriverBookings(items);
-    } catch (err) {
-      console.error("Error fetching driver bookings:", err);
-      setDriverBookings([]);
-    } finally {
-      setDriverBookingsLoading(false);
-    }
-  }, [slug, userId]);
+      try {
+        const data = await apiFetch<{ items: RawCabBooking[] }>(
+          `/s/${slug}/owner/cab/drivers/${driverId}/bookings?upcoming_only=false`
+        );
+        const items: CabBooking[] = (data.items || []).map(
+          (item: RawCabBooking) => ({
+            ...item,
+            id: item.id || item.booking_id || "",
+          })
+        );
+        setDriverBookings(items);
+      } catch (err) {
+        console.error("Error fetching driver bookings:", err);
+        setDriverBookings([]);
+      } finally {
+        setDriverBookingsLoading(false);
+      }
+    },
+    [slug, userId]
+  );
 
   const handleDriverClick = (driver: CabDriver) => {
     setSelectedDriver(driver);
     fetchDriverBookings(driver.id);
   };
 
-  // Fetch all data on initial load
   useEffect(() => {
     if (userId) {
-      // Always fetch drivers on initial load (needed for driver assignment dropdown)
       fetchDrivers();
     }
   }, [userId, fetchDrivers]);
 
-  // Fetch tab-specific data when tab changes
   useEffect(() => {
     if (userId && activeTab === "requests") {
       fetchRequests();
     } else if (userId && activeTab === "rides") {
       fetchRides();
     } else if (userId && activeTab === "drivers") {
-      // Drivers already loaded on initial mount, but refresh when viewing the tab
       fetchDrivers();
     }
   }, [userId, activeTab, fetchRequests, fetchRides, fetchDrivers]);
 
-  // Close topmost open modal on Escape
   useEffect(() => {
-    if (!showRejectModal && !selectedBooking && !showAddDriverModal && !showPricingModal && !selectedDriver) {
+    if (
+      !showRejectModal &&
+      !selectedBooking &&
+      !showAddDriverModal &&
+      !showPricingModal &&
+      !selectedDriver
+    ) {
       return;
     }
     const onKeyDown = (e: KeyboardEvent) => {
@@ -492,11 +453,13 @@ export default function CabManagementPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showRejectModal, selectedBooking, showAddDriverModal, showPricingModal, selectedDriver]);
-
-  // ──────────────────────────────────────────────────────────
-  // Actions
-  // ──────────────────────────────────────────────────────────
+  }, [
+    showRejectModal,
+    selectedBooking,
+    showAddDriverModal,
+    showPricingModal,
+    selectedDriver,
+  ]);
 
   const handleConfirm = async (bookingId: string | undefined) => {
     if (!userId || !bookingId) {
@@ -505,18 +468,14 @@ export default function CabManagementPage() {
       return;
     }
     setActionLoading(true);
-
     try {
-      await apiFetch(
-        `/s/${slug}/owner/cab/requests/${bookingId}/confirm`,
-        { method: "POST" }
-      );
-
+      await apiFetch(`/s/${slug}/owner/cab/requests/${bookingId}/confirm`, {
+        method: "POST",
+      });
       setSelectedBooking(null);
-      await fetchRequests();  // Refresh pending requests
-      await fetchRides();      // Refresh confirmed rides
+      await fetchRequests();
+      await fetchRides();
     } catch (err) {
-      console.error("Error confirming booking:", err);
       const { type, message } = classifyError(err);
       setError(message);
       setErrorType(type);
@@ -532,19 +491,16 @@ export default function CabManagementPage() {
       return;
     }
     setActionLoading(true);
-
     try {
       await apiFetch(
         `/s/${slug}/owner/cab/requests/${bookingId}/reject?reason=${encodeURIComponent(rejectReason)}`,
         { method: "POST" }
       );
-
       setSelectedBooking(null);
       setShowRejectModal(false);
       setRejectReason("");
       await fetchRequests();
     } catch (err) {
-      console.error("Error rejecting booking:", err);
       const { type, message } = classifyError(err);
       setError(message);
       setErrorType(type);
@@ -556,7 +512,6 @@ export default function CabManagementPage() {
   const handlePriceOverride = async (bookingId: string) => {
     if (!userId || !priceOverrideValue) return;
     setActionLoading(true);
-
     try {
       const updatedBooking = await apiFetch<CabBooking>(
         `/s/${slug}/owner/cab/requests/${bookingId}/override-price`,
@@ -565,15 +520,11 @@ export default function CabManagementPage() {
           body: { price: parseFloat(priceOverrideValue) },
         }
       );
-
-      // Update the selected booking with new data
       setSelectedBooking(updatedBooking);
       setShowPriceOverride(false);
       setPriceOverrideValue("");
-      // Refresh the requests list
       await fetchRequests();
     } catch (err) {
-      console.error("Error overriding price:", err);
       const { type, message } = classifyError(err);
       setError(message);
       setErrorType(type);
@@ -582,14 +533,9 @@ export default function CabManagementPage() {
     }
   };
 
-  // ──────────────────────────────────────────────────────────
-  // Driver Management
-  // ──────────────────────────────────────────────────────────
-
   const handleAddDriver = async () => {
     if (!userId || !newDriverName || !newDriverPhone) return;
     setDriverLoading(true);
-
     try {
       await apiFetch(`/s/${slug}/owner/cab/drivers`, {
         method: "POST",
@@ -599,14 +545,12 @@ export default function CabManagementPage() {
           whatsapp_phone: newDriverWhatsapp || undefined,
         },
       });
-
       setShowAddDriverModal(false);
       setNewDriverName("");
       setNewDriverPhone("");
       setNewDriverWhatsapp("");
       await fetchDrivers();
     } catch (err) {
-      console.error("Error adding driver:", err);
       const { type, message } = classifyError(err);
       setError(message);
       setErrorType(type);
@@ -615,21 +559,20 @@ export default function CabManagementPage() {
     }
   };
 
-  const handleToggleDriverStatus = async (driverId: string, currentStatus: string) => {
+  const handleToggleDriverStatus = async (
+    driverId: string,
+    currentStatus: string
+  ) => {
     if (!userId) return;
     setDriverLoading(true);
-
     const newStatus = currentStatus === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-
     try {
       await apiFetch(`/s/${slug}/owner/cab/drivers/${driverId}`, {
         method: "PATCH",
         body: { status: newStatus },
       });
-
       await fetchDrivers();
     } catch (err) {
-      console.error("Error updating driver status:", err);
       const { type, message } = classifyError(err);
       setError(message);
       setErrorType(type);
@@ -639,16 +582,12 @@ export default function CabManagementPage() {
   };
 
   const handleAssignDriver = async (bookingId: string, driverId: string) => {
-    console.log("Assigning driver:", { bookingId, driverId, selectedBooking });
-    
     if (!userId || !bookingId || !driverId) {
-      console.error("Validation failed:", { userId, bookingId, driverId });
       setError("Invalid booking or driver ID");
       setErrorType("validation");
       return;
     }
     setActionLoading(true);
-
     try {
       const response = await apiFetch<AssignDriverResponse>(
         `/s/${slug}/owner/cab/requests/${bookingId}/assign-driver`,
@@ -657,16 +596,20 @@ export default function CabManagementPage() {
           body: { driver_id: driverId },
         }
       );
-
-      // Map the response to match CabBooking interface
       const updatedBooking: CabBooking = {
         id: response.booking_id || bookingId,
-        pickup_text: response.pickup_text || selectedBooking?.pickup_text || "",
+        pickup_text:
+          response.pickup_text || selectedBooking?.pickup_text || "",
         drop_text: response.drop_text || selectedBooking?.drop_text || "",
-        pickup_time: response.pickup_time || selectedBooking?.pickup_time || "",
-        vehicle_type: response.vehicle_type || selectedBooking?.vehicle_type || "SEDAN_4",
+        pickup_time:
+          response.pickup_time || selectedBooking?.pickup_time || "",
+        vehicle_type:
+          response.vehicle_type || selectedBooking?.vehicle_type || "SEDAN_4",
         status: response.status || "CONFIRMED",
-        created_at: response.created_at || selectedBooking?.created_at || new Date().toISOString(),
+        created_at:
+          response.created_at ||
+          selectedBooking?.created_at ||
+          new Date().toISOString(),
         assigned_driver_id: response.assigned_driver_id,
         assigned_driver: response.assigned_driver,
         assigned_at: response.assigned_at,
@@ -677,12 +620,10 @@ export default function CabManagementPage() {
         customer_phone: selectedBooking?.customer_phone,
         customer_email: selectedBooking?.customer_email,
       };
-
       setSelectedBooking(updatedBooking);
       setSelectedDriverId("");
       await fetchRides();
     } catch (err) {
-      console.error("Error assigning driver:", err);
       const { type, message } = classifyError(err);
       setError(message);
       setErrorType(type);
@@ -691,209 +632,163 @@ export default function CabManagementPage() {
     }
   };
 
-  // ──────────────────────────────────────────────────────────
-  // Render
-  // ──────────────────────────────────────────────────────────
-
   if (shopLoading) {
     return (
-      <main role="status" className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
+      <main
+        role="status"
+        className="min-h-screen bg-[#090d16] flex items-center justify-center"
+      >
         <div className="text-center">
-          <div className="spinner mb-4" aria-hidden="true" />
-          <p className="text-gray-400">Loading...</p>
+          <Loader2
+            className="w-8 h-8 text-indigo-400 animate-spin mx-auto mb-3"
+            aria-hidden="true"
+          />
+          <p className="text-sm text-slate-300">Loading cab workspace...</p>
         </div>
       </main>
     );
   }
 
   if (authError) {
-    const AuthIcon = authErrorType === "permission" ? ShieldOff 
-      : authErrorType === "network" ? WifiOff 
-      : authErrorType === "server" ? ServerOff 
-      : AlertCircle;
-    const errorColor = authErrorType === "permission" || authErrorType === "auth" 
-      ? "text-yellow-400" 
-      : authErrorType === "network" 
-      ? "text-orange-400" 
-      : "text-red-400";
-    
+    const AuthIcon =
+      authErrorType === "permission"
+        ? ShieldOff
+        : authErrorType === "network"
+          ? WifiOff
+          : authErrorType === "server"
+            ? ServerOff
+            : AlertCircle;
+
     return (
-      <main className="min-h-screen bg-[#0a0e1a] flex items-center justify-center">
-        <div role="alert" className="text-center">
-          <AuthIcon className={`w-12 h-12 ${errorColor} mx-auto mb-4`} aria-hidden="true" />
-          <p className={errorColor}>{authError}</p>
-          <button
+      <main className="min-h-screen bg-[#090d16] flex items-center justify-center p-4">
+        <Card role="alert" className="p-8 max-w-sm w-full text-center space-y-4">
+          <AuthIcon
+            className="w-10 h-10 text-rose-300 mx-auto"
+            aria-hidden="true"
+          />
+          <p className="text-sm text-rose-300">{authError}</p>
+          <Button
             type="button"
+            variant="primary"
             onClick={() => router.push("/owner-landing")}
-            className="mt-4 px-4 py-2 rounded-lg btn-neon text-sm"
           >
             Back to Shops
-          </button>
-        </div>
+          </Button>
+        </Card>
       </main>
     );
   }
 
   const currentList = activeTab === "requests" ? requests : rides;
+  const tabOptions: readonly SegmentedOption<TabType>[] = [
+    {
+      value: "requests",
+      label: `Requests${requests.length > 0 ? ` (${requests.length})` : ""}`,
+      icon: <Clock className="w-3.5 h-3.5" aria-hidden="true" />,
+    },
+    {
+      value: "rides",
+      label: `Confirmed${rides.length > 0 ? ` (${rides.length})` : ""}`,
+      icon: <Calendar className="w-3.5 h-3.5" aria-hidden="true" />,
+    },
+    {
+      value: "drivers",
+      label: `Drivers${drivers.length > 0 ? ` (${drivers.length})` : ""}`,
+      icon: <User className="w-3.5 h-3.5" aria-hidden="true" />,
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-[#0a0e1a] text-white">
-      {/* Background effects */}
-      <div
-        className="fixed inset-0 pointer-events-none -z-20 opacity-30"
-        style={{
-          backgroundImage:
-            "linear-gradient(rgba(0, 212, 255, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 212, 255, 0.03) 1px, transparent 1px)",
-          backgroundSize: "60px 60px",
-        }}
-      />
-
-      {/* Header */}
-      <header className="sticky top-0 z-50 backdrop-blur-xl bg-[#0a0e1a]/80 border-b border-white/5">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => router.push('/owner-landing')}
-              aria-label="Back to Owner Landing"
-              className="w-10 h-10 rounded-xl glass border border-white/10 flex items-center justify-center hover:bg-white/10 active:bg-white/20 transition-colors"
-            >
-              <ArrowLeft className="w-5 h-5" aria-hidden="true" />
-            </button>
-            <div>
-              <h1 className="text-base sm:text-lg font-bold flex items-center gap-2">
-                <Car className="w-4 sm:w-5 h-4 sm:h-5 text-[#00d4ff]" aria-hidden="true" />
-                <span className="hidden sm:inline">Cab Services</span>
-                <span className="sm:hidden">Cab</span>
-              </h1>
-              <p className="text-xs text-gray-500">{shop?.name} · <span className="hidden sm:inline">Manage bookings</span><span className="sm:hidden">Dashboard</span></p>
-            </div>
-          </div>
+    <div className="min-h-screen bg-[#090d16] text-slate-50 flex flex-col">
+      <PortalHeader
+        subtitle={`${shop?.name || "Cab Services"} · Manage bookings`}
+        badge="Cab Operations"
+        maxWidthClassName="max-w-5xl"
+        rightSlot={
           <div className="flex items-center gap-2">
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => router.push("/owner-landing")}
+              aria-label="Back to Owner Landing"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Shops</span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
               onClick={() => setShowPricingModal(true)}
-              className="p-2 rounded-lg glass border border-white/10 text-gray-400 hover:text-white active:text-white hover:bg-white/10 active:bg-white/20 transition-colors"
-              title="Pricing Settings"
               aria-label="Pricing Settings"
             >
-              <Settings className="w-5 h-5" aria-hidden="true" />
-            </button>
-            <button
+              <Settings className="w-4 h-4" aria-hidden="true" />
+            </Button>
+            <Button
               type="button"
-              onClick={() => (activeTab === "requests" ? fetchRequests() : fetchRides())}
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                activeTab === "requests" ? fetchRequests() : fetchRides()
+              }
               disabled={loading}
-              aria-label={activeTab === "requests" ? "Refresh pending requests" : "Refresh confirmed rides"}
-              className="p-2 rounded-lg glass border border-white/10 text-gray-400 hover:text-white active:text-white hover:bg-white/10 active:bg-white/20 transition-colors disabled:opacity-50"
+              aria-label={
+                activeTab === "requests"
+                  ? "Refresh pending requests"
+                  : "Refresh confirmed rides"
+              }
             >
-              <RefreshCw className={`w-5 h-5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-            </button>
-            <SignOutButton redirectUrl={`/owner-landing`}>
-              <button
+              <RefreshCw
+                className={`w-4 h-4 ${loading ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+            </Button>
+            <SignOutButton redirectUrl="/owner-landing">
+              <Button
                 type="button"
-                className="p-2 rounded-lg glass border border-white/10 text-gray-400 hover:text-red-400 active:text-red-400 hover:bg-red-500/10 active:bg-red-500/20 transition-colors"
-                title="Sign Out"
+                variant="danger"
+                size="sm"
                 aria-label="Sign Out"
               >
-                <LogOut className="w-5 h-5" aria-hidden="true" />
-              </button>
+                <LogOut className="w-4 h-4" aria-hidden="true" />
+              </Button>
             </SignOutButton>
           </div>
-        </div>
-      </header>
+        }
+      />
 
-      {/* Main Content */}
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
-        {/* Summary Bar - Business Metrics */}
+      <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 flex-1">
         <CabSummaryBar slug={slug} />
 
-        {/* Tabs */}
-        <div role="tablist" aria-label="Cab dashboard sections" className="flex gap-2 mb-6 p-1 glass rounded-2xl w-fit overflow-x-auto">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "requests"}
-            onClick={() => setActiveTab("requests")}
-            className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all flex items-center gap-1 sm:gap-2 whitespace-nowrap ${
-              activeTab === "requests"
-                ? "btn-neon"
-                : "text-gray-400 hover:text-white active:text-white hover:bg-white/5 active:bg-white/10"
-            }`}
-          >
-            <Clock className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Pending Requests</span>
-            <span className="sm:hidden">Requests</span>
-            {requests.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-[#00d4ff]/20 text-[#00d4ff] text-xs">
-                {requests.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "rides"}
-            onClick={() => setActiveTab("rides")}
-            className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all flex items-center gap-1 sm:gap-2 whitespace-nowrap ${
-              activeTab === "rides"
-                ? "btn-neon"
-                : "text-gray-400 hover:text-white active:text-white hover:bg-white/5 active:bg-white/10"
-            }`}
-          >
-            <Calendar className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Confirmed Rides</span>
-            <span className="sm:hidden">Confirmed</span>
-            {rides.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-green-500/20 text-green-400 text-xs">
-                {rides.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "drivers"}
-            onClick={() => setActiveTab("drivers")}
-            className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all flex items-center gap-1 sm:gap-2 whitespace-nowrap ${
-              activeTab === "drivers"
-                ? "btn-neon"
-                : "text-gray-400 hover:text-white active:text-white hover:bg-white/5 active:bg-white/10"
-            }`}
-          >
-            <User className="w-4 h-4" aria-hidden="true" />
-            Drivers
-            {drivers.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-400 text-xs">
-                {drivers.length}
-              </span>
-            )}
-          </button>
+        <div className="mb-6">
+          <SegmentedControl
+            options={tabOptions}
+            value={activeTab}
+            onChange={setActiveTab}
+            ariaLabel="Cab dashboard sections"
+          />
         </div>
 
-        {/* Error */}
         {error && (
-          <motion.div
+          <div
             role="alert"
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className={`mb-6 p-4 rounded-xl flex items-center gap-3 ${
+            className={`mb-6 p-4 rounded-xl text-sm flex items-center gap-3 border ${
               errorType === "auth" || errorType === "permission"
-                ? "bg-yellow-500/10 border border-yellow-500/30 text-yellow-400"
-                : errorType === "network"
-                ? "bg-orange-500/10 border border-orange-500/30 text-orange-400"
-                : "bg-red-500/10 border border-red-500/30 text-red-400"
+                ? "bg-amber-500/15 border-amber-500/30 text-amber-200"
+                : "bg-rose-500/15 border-rose-500/30 text-rose-200"
             }`}
           >
             {errorType === "network" ? (
-              <WifiOff className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+              <WifiOff className="w-5 h-5 shrink-0" aria-hidden="true" />
             ) : errorType === "permission" ? (
-              <ShieldOff className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+              <ShieldOff className="w-5 h-5 shrink-0" aria-hidden="true" />
             ) : errorType === "server" ? (
-              <ServerOff className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+              <ServerOff className="w-5 h-5 shrink-0" aria-hidden="true" />
             ) : (
-              <AlertCircle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+              <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
             )}
-            <span>{error}</span>
+            <span className="flex-1">{error}</span>
             <button
               type="button"
               onClick={() => {
@@ -901,973 +796,936 @@ export default function CabManagementPage() {
                 setErrorType(null);
               }}
               aria-label="Dismiss error"
-              className="ml-auto p-1 hover:bg-white/10 rounded transition-colors"
+              className="p-1 hover:bg-white/10 rounded cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
-          </motion.div>
-        )}
-
-        {/* Loading */}
-        {loading && (
-          <div className="text-center py-12">
-            <div className="spinner mb-4" />
-            <p className="text-gray-400">Loading...</p>
           </div>
         )}
 
-        {/* Empty State for Requests/Rides */}
+        {loading && (
+          <div className="text-center py-12">
+            <Loader2
+              className="w-7 h-7 text-indigo-400 animate-spin mx-auto mb-3"
+              aria-hidden="true"
+            />
+            <p className="text-sm text-slate-300">Loading rides...</p>
+          </div>
+        )}
+
         {!loading && activeTab !== "drivers" && currentList.length === 0 && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="text-center py-12 glass rounded-2xl border border-white/5"
-          >
-            <Car className="w-12 h-12 text-gray-600 mx-auto mb-4" />
-            <h3 className="text-lg font-medium text-gray-400 mb-2">
+          <Card className="p-12 text-center">
+            <Car
+              className="w-10 h-10 text-slate-400 mx-auto mb-3"
+              aria-hidden="true"
+            />
+            <h3 className="text-base font-semibold text-slate-50 mb-1">
               {activeTab === "requests"
                 ? "No pending requests"
                 : "No upcoming rides"}
             </h3>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-slate-400">
               {activeTab === "requests"
                 ? "New booking requests will appear here"
                 : "Confirmed rides will appear here"}
             </p>
-          </motion.div>
+          </Card>
         )}
 
-        {/* Drivers Tab Content */}
         {activeTab === "drivers" && (
           <div className="space-y-4">
-            {/* Add Driver Button */}
             <div className="flex justify-end">
-              <button
+              <Button
                 type="button"
+                variant="primary"
+                size="md"
                 onClick={() => setShowAddDriverModal(true)}
-                className="px-4 py-2 rounded-xl btn-neon text-sm font-medium flex items-center gap-2"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
                 Add Driver
-              </button>
+              </Button>
             </div>
 
-            {/* Drivers List */}
             {driverLoading ? (
               <div className="text-center py-12">
-                <div className="spinner mb-4" />
-                <p className="text-gray-400">Loading drivers...</p>
+                <Loader2
+                  className="w-7 h-7 text-indigo-400 animate-spin mx-auto mb-3"
+                  aria-hidden="true"
+                />
+                <p className="text-sm text-slate-300">Loading drivers...</p>
               </div>
             ) : drivers.length === 0 ? (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="text-center py-12 glass rounded-2xl border border-white/5"
-              >
-                <User className="w-12 h-12 text-gray-600 mx-auto mb-4" />
-                <h3 className="text-lg font-medium text-gray-400 mb-2">
+              <Card className="p-12 text-center space-y-3">
+                <User
+                  className="w-10 h-10 text-slate-400 mx-auto"
+                  aria-hidden="true"
+                />
+                <h3 className="text-base font-semibold text-slate-50">
                   No drivers yet
                 </h3>
-                <p className="text-sm text-gray-500 mb-4">
+                <p className="text-sm text-slate-400">
                   Add drivers to assign them to cab bookings
                 </p>
-                <button
+                <Button
                   type="button"
+                  variant="primary"
+                  size="md"
                   onClick={() => setShowAddDriverModal(true)}
-                  className="px-4 py-2 rounded-xl btn-neon text-sm font-medium"
                 >
                   Add Your First Driver
-                </button>
-              </motion.div>
+                </Button>
+              </Card>
             ) : (
-              <AnimatePresence mode="popLayout">
-                {drivers.map((driver) => (
-                  <motion.div
-                    key={driver.id}
-                    layout
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    className="glass-card rounded-2xl p-5 border border-white/5 hover:bg-white/5 transition-colors"
-                  >
-                    <div className="flex items-center justify-between">
-                      <button
-                        type="button"
-                        onClick={() => handleDriverClick(driver)}
-                        aria-label={`View schedule for driver ${driver.name}`}
-                        className="flex items-center gap-4 flex-1 text-left cursor-pointer"
-                      >
-                        <div className="w-12 h-12 rounded-full bg-purple-500/20 flex items-center justify-center">
-                          <User className="w-6 h-6 text-purple-400" aria-hidden="true" />
-                        </div>
-                        <div>
-                          <h3 className="font-medium">{driver.name}</h3>
-                          <div className="flex items-center gap-3 text-sm text-gray-400">
-                            <span className="flex items-center gap-1">
-                              <Phone className="w-3 h-3" aria-hidden="true" />
-                              {driver.phone}
-                            </span>
-                            {driver.whatsapp_phone && (
-                              <span className="text-green-400">📱 WhatsApp</span>
-                            )}
-                          </div>
-                        </div>
-                      </button>
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={`px-2 py-1 rounded-full text-xs ${
-                            driver.status === "ACTIVE"
-                              ? "bg-green-500/20 text-green-400"
-                              : "bg-gray-500/20 text-gray-400"
-                          }`}
-                        >
-                          {driver.status}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleDriverStatus(driver.id, driver.status)}
-                          disabled={driverLoading}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                            driver.status === "ACTIVE"
-                              ? "bg-red-500/20 text-red-400 hover:bg-red-500/30"
-                              : "bg-green-500/20 text-green-400 hover:bg-green-500/30"
-                          }`}
-                        >
-                          {driver.status === "ACTIVE" ? "Deactivate" : "Activate"}
-                        </button>
+              drivers.map((driver) => (
+                <Card key={driver.id} interactive className="p-5">
+                  <div className="flex items-center justify-between gap-4">
+                    <button
+                      type="button"
+                      onClick={() => handleDriverClick(driver)}
+                      aria-label={`View schedule for driver ${driver.name}`}
+                      className="flex items-center gap-4 flex-1 text-left cursor-pointer"
+                    >
+                      <div className="w-11 h-11 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 flex items-center justify-center">
+                        <User className="w-5 h-5" aria-hidden="true" />
                       </div>
+                      <div>
+                        <h3 className="font-semibold text-slate-50">
+                          {driver.name}
+                        </h3>
+                        <div className="flex items-center gap-3 text-xs text-slate-300 mt-1">
+                          <span className="flex items-center gap-1">
+                            <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                            {driver.phone}
+                          </span>
+                          {driver.whatsapp_phone && (
+                            <Badge variant="success">WhatsApp</Badge>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-3">
+                      <Badge
+                        variant={
+                          driver.status === "ACTIVE" ? "success" : "neutral"
+                        }
+                      >
+                        {driver.status}
+                      </Badge>
+                      <Button
+                        type="button"
+                        variant={
+                          driver.status === "ACTIVE" ? "danger" : "secondary"
+                        }
+                        size="sm"
+                        onClick={() =>
+                          handleToggleDriverStatus(driver.id, driver.status)
+                        }
+                        disabled={driverLoading}
+                      >
+                        {driver.status === "ACTIVE" ? "Deactivate" : "Activate"}
+                      </Button>
                     </div>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
+                  </div>
+                </Card>
+              ))
             )}
           </div>
         )}
 
-        {/* Booking List */}
         {!loading && activeTab !== "drivers" && currentList.length > 0 && (
           <div className="space-y-4">
-            <AnimatePresence mode="popLayout">
-              {currentList.map((booking, index) => (
-                <motion.button
-                  type="button"
-                  key={booking.id || `booking-${index}`}
-                  layout
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  onClick={() => {
-                    // Ensure the booking has an id field (map booking_id to id if needed)
-                    const bookingWithId: CabBooking = {
-                      ...booking,
-                      id: booking.id || (booking as RawCabBooking).booking_id || ""
-                    };
-                    console.log("Selected booking:", bookingWithId);
-                    setSelectedBooking(bookingWithId);
-                  }}
-                  className="w-full text-left glass-card rounded-2xl p-5 border border-white/5 cursor-pointer hover:border-[#00d4ff]/30 transition-all group"
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex-1 min-w-0">
-                      {/* Route */}
-                      <div className="flex items-center gap-2 mb-3">
-                        <div className="flex items-center gap-1 text-sm">
-                          <MapPin className="w-4 h-4 text-green-400 flex-shrink-0" />
-                          <span className="truncate">{booking.pickup_text}</span>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-gray-500 flex-shrink-0" />
-                        <div className="flex items-center gap-1 text-sm">
-                          <MapPin className="w-4 h-4 text-red-400 flex-shrink-0" />
-                          <span className="truncate">{booking.drop_text}</span>
-                        </div>
+            {currentList.map((booking, index) => (
+              <button
+                type="button"
+                key={booking.id || `booking-${index}`}
+                onClick={() => {
+                  const bookingWithId: CabBooking = {
+                    ...booking,
+                    id:
+                      booking.id ||
+                      (booking as RawCabBooking).booking_id ||
+                      "",
+                  };
+                  setSelectedBooking(bookingWithId);
+                }}
+                className="w-full text-left bg-[#111726] border border-slate-800/90 hover:border-slate-700 rounded-2xl p-5 transition-colors cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-2.5">
+                      <div className="flex items-center gap-1.5 text-sm font-medium text-slate-50 truncate">
+                        <MapPin
+                          className="w-4 h-4 text-emerald-300 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{booking.pickup_text}</span>
                       </div>
-
-                      {/* Details Row */}
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-gray-400">
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {formatDate(booking.pickup_time)}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Car className="w-3 h-3" />
-                          {formatVehicleType(booking.vehicle_type)}
-                        </span>
-                        {booking.distance_miles && (
-                          <span>{booking.distance_miles} mi</span>
-                        )}
-                        {booking.flight_number && (
-                          <span className="flex items-center gap-1">
-                            <Plane className="w-3 h-3" />
-                            {booking.flight_number}
-                          </span>
-                        )}
+                      <ChevronRight
+                        className="w-4 h-4 text-slate-400 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <div className="flex items-center gap-1.5 text-sm font-medium text-slate-50 truncate">
+                        <MapPin
+                          className="w-4 h-4 text-rose-300 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{booking.drop_text}</span>
                       </div>
+                    </div>
 
-                      {/* Customer */}
-                      {booking.customer_name && (
-                        <p className="text-xs text-gray-500 mt-2">
-                          {booking.customer_name}
-                          {booking.customer_phone && ` · ${booking.customer_phone}`}
-                        </p>
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
+                        {formatDate(booking.pickup_time, shop?.timezone)}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Car className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
+                        {formatVehicleType(booking.vehicle_type)}
+                      </span>
+                      {booking.distance_miles && (
+                        <span>{booking.distance_miles} mi</span>
+                      )}
+                      {booking.flight_number && (
+                        <span className="flex items-center gap-1">
+                          <Plane className="w-3.5 h-3.5" aria-hidden="true" />
+                          {booking.flight_number}
+                        </span>
                       )}
                     </div>
 
-                    {/* Price & Status */}
-                    <div className="text-right flex-shrink-0">
-                      <p className="text-lg font-bold text-[#00d4ff]">
-                        ${booking.final_price?.toFixed(2) || "—"}
+                    {booking.customer_name && (
+                      <p className="text-xs text-slate-400 mt-2">
+                        {booking.customer_name}
+                        {booking.customer_phone && ` · ${booking.customer_phone}`}
                       </p>
-                      {booking.price_override && (
-                        <p className="text-xs text-yellow-400">Price adjusted</p>
-                      )}
-                      <div className="flex flex-col gap-1 mt-1">
-                        <div
-                          className={`px-2 py-0.5 rounded-full text-xs inline-block ${
-                            booking.status === "PENDING"
-                              ? "bg-yellow-500/20 text-yellow-400"
-                              : booking.status === "CONFIRMED"
-                              ? "bg-green-500/20 text-green-400"
-                              : "bg-red-500/20 text-red-400"
-                          }`}
+                    )}
+                  </div>
+
+                  <div className="text-right shrink-0 space-y-1.5">
+                    <p className="text-lg font-bold text-indigo-300 tabular-nums">
+                      ${booking.final_price?.toFixed(2) || "—"}
+                    </p>
+                    {booking.price_override && (
+                      <p className="text-xs text-amber-300">Price adjusted</p>
+                    )}
+                    <div className="flex flex-col items-end gap-1">
+                      <Badge
+                        variant={
+                          booking.status === "PENDING"
+                            ? "warning"
+                            : booking.status === "CONFIRMED"
+                              ? "success"
+                              : booking.status === "COMPLETED"
+                                ? "accent"
+                                : "danger"
+                        }
+                      >
+                        {booking.status}
+                      </Badge>
+                      {booking.status === "CONFIRMED" && (
+                        <Badge
+                          variant={
+                            booking.assigned_driver ? "accent" : "warning"
+                          }
                         >
-                          {booking.status}
-                        </div>
-                        {booking.status === "CONFIRMED" && (
-                          <div
-                            className={`px-2 py-0.5 rounded-full text-xs inline-block ${
-                              booking.assigned_driver
-                                ? "bg-blue-500/20 text-blue-400"
-                                : "bg-orange-500/20 text-orange-400"
-                            }`}
-                          >
-                            {booking.assigned_driver ? (
-                              <span className="flex items-center gap-1">
-                                <Check className="w-3 h-3" />
-                                Driver Assigned
-                              </span>
-                            ) : (
-                              <span className="flex items-center gap-1">
-                                <AlertCircle className="w-3 h-3" />
-                                Unassigned
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                          {booking.assigned_driver
+                            ? "Driver Assigned"
+                            : "Unassigned"}
+                        </Badge>
+                      )}
                     </div>
                   </div>
-                </motion.button>
-              ))}
-            </AnimatePresence>
+                </div>
+              </button>
+            ))}
           </div>
         )}
       </main>
 
       {/* Booking Detail Modal */}
-      <AnimatePresence>
-        {selectedBooking && (
+      {selectedBooking && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 overlay"
+          onClick={() => setSelectedBooking(null)}
+        >
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4"
-            onClick={() => setSelectedBooking(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cab-booking-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#111726] border border-slate-800/90 rounded-2xl shadow-2xl p-6 max-w-lg w-full relative max-h-[90vh] overflow-y-auto"
           >
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="cab-booking-modal-title"
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              onClick={(e) => e.stopPropagation()}
-              className="glass-strong rounded-2xl shadow-neon p-6 max-w-lg w-full relative border border-white/10 max-h-[90vh] overflow-y-auto"
+            <button
+              type="button"
+              onClick={() => setSelectedBooking(null)}
+              aria-label="Close booking details dialog"
+              className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[#182034] text-slate-400 hover:text-slate-50 transition-colors cursor-pointer"
             >
-              {/* Close Button */}
-              <button
-                type="button"
-                onClick={() => setSelectedBooking(null)}
-                aria-label="Close booking details dialog"
-                className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
+              <X className="w-5 h-5" aria-hidden="true" />
+            </button>
 
-              {/* Header */}
-              <div className="mb-6">
-                <div className="flex items-center gap-2 mb-2">
-                  <Car className="w-5 h-5 text-[#00d4ff]" aria-hidden="true" />
-                  <h2 id="cab-booking-modal-title" className="text-lg font-bold">Booking Details</h2>
+            <div className="mb-5 pr-8">
+              <div className="flex items-center gap-2 mb-1">
+                <Car className="w-5 h-5 text-indigo-300" aria-hidden="true" />
+                <h2
+                  id="cab-booking-modal-title"
+                  className="text-lg font-bold text-slate-50"
+                >
+                  Booking Details
+                </h2>
+              </div>
+              <p className="text-xs font-mono text-slate-400">
+                ID: {selectedBooking.id?.slice(0, 8) || "N/A"}
+              </p>
+            </div>
+
+            <div className="space-y-3 mb-5">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                  <MapPin className="w-4 h-4 text-emerald-300" aria-hidden="true" />
                 </div>
-                <p className="text-xs text-gray-500">
-                  ID: {selectedBooking?.id?.slice(0, 8) || 'N/A'}...
+                <div>
+                  <p className="text-xs text-slate-400">Pickup</p>
+                  <p className="text-sm text-slate-50">
+                    {selectedBooking.pickup_text}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
+                  <MapPin className="w-4 h-4 text-rose-300" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs text-slate-400">Drop-off</p>
+                  <p className="text-sm text-slate-50">
+                    {selectedBooking.drop_text}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 mb-5">
+              <div className="rounded-xl p-3 bg-[#182034] border border-slate-700/80">
+                <p className="text-xs text-slate-400 mb-1">Pickup Time</p>
+                <p className="text-sm font-medium text-slate-50">
+                  {formatDate(selectedBooking.pickup_time, shop?.timezone)}
                 </p>
               </div>
-
-              {/* Route */}
-              <div className="space-y-3 mb-6">
-                <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-green-500/20 flex items-center justify-center flex-shrink-0">
-                    <MapPin className="w-4 h-4 text-green-400" />
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-500">Pickup</p>
-                    <p className="text-sm">{selectedBooking.pickup_text}</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-red-500/20 flex items-center justify-center flex-shrink-0">
-                    <MapPin className="w-4 h-4 text-red-400" />
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-500">Drop-off</p>
-                    <p className="text-sm">{selectedBooking.drop_text}</p>
-                  </div>
-                </div>
+              <div className="rounded-xl p-3 bg-[#182034] border border-slate-700/80">
+                <p className="text-xs text-slate-400 mb-1">Vehicle</p>
+                <p className="text-sm font-medium text-slate-50">
+                  {formatVehicleType(selectedBooking.vehicle_type)}
+                </p>
               </div>
-
-              {/* Trip Info */}
-              <div className="grid grid-cols-2 gap-4 mb-6">
-                <div className="glass rounded-xl p-3">
-                  <p className="text-xs text-gray-500 mb-1">Pickup Time</p>
-                  <p className="text-sm font-medium">
-                    {formatDate(selectedBooking.pickup_time)}
+              {selectedBooking.distance_miles && (
+                <div className="rounded-xl p-3 bg-[#182034] border border-slate-700/80">
+                  <p className="text-xs text-slate-400 mb-1">Distance</p>
+                  <p className="text-sm font-medium text-slate-50">
+                    {selectedBooking.distance_miles} miles
                   </p>
-                </div>
-                <div className="glass rounded-xl p-3">
-                  <p className="text-xs text-gray-500 mb-1">Vehicle</p>
-                  <p className="text-sm font-medium">
-                    {formatVehicleType(selectedBooking.vehicle_type)}
-                  </p>
-                </div>
-                {selectedBooking.distance_miles && (
-                  <div className="glass rounded-xl p-3">
-                    <p className="text-xs text-gray-500 mb-1">Distance</p>
-                    <p className="text-sm font-medium">
-                      {selectedBooking.distance_miles} miles
-                    </p>
-                  </div>
-                )}
-                {selectedBooking.duration_minutes && (
-                  <div className="glass rounded-xl p-3">
-                    <p className="text-xs text-gray-500 mb-1">Est. Duration</p>
-                    <p className="text-sm font-medium">
-                      ~{selectedBooking.duration_minutes} min
-                    </p>
-                  </div>
-                )}
-                {selectedBooking.flight_number && (
-                  <div className="glass rounded-xl p-3">
-                    <p className="text-xs text-gray-500 mb-1">Flight</p>
-                    <p className="text-sm font-medium flex items-center gap-1">
-                      <Plane className="w-3 h-3" />
-                      {selectedBooking.flight_number}
-                    </p>
-                  </div>
-                )}
-                {selectedBooking.passengers && (
-                  <div className="glass rounded-xl p-3">
-                    <p className="text-xs text-gray-500 mb-1">Passengers</p>
-                    <p className="text-sm font-medium flex items-center gap-1">
-                      <Users className="w-3 h-3" />
-                      {selectedBooking.passengers}
-                    </p>
-                  </div>
-                )}
-                {selectedBooking.luggage && (
-                  <div className="glass rounded-xl p-3">
-                    <p className="text-xs text-gray-500 mb-1">Luggage</p>
-                    <p className="text-sm font-medium flex items-center gap-1">
-                      <Briefcase className="w-3 h-3" />
-                      {selectedBooking.luggage} bags
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Customer Info */}
-              {(selectedBooking.customer_name || selectedBooking.customer_email || selectedBooking.customer_phone) && (
-                <div className="mb-6">
-                  <h3 className="text-xs text-gray-500 mb-2">Customer</h3>
-                  <div className="glass rounded-xl p-3 space-y-1">
-                    {selectedBooking.customer_name && (
-                      <p className="text-sm">{selectedBooking.customer_name}</p>
-                    )}
-                    {selectedBooking.customer_email && (
-                      <p className="text-xs text-gray-400">{selectedBooking.customer_email}</p>
-                    )}
-                    {selectedBooking.customer_phone && (
-                      <p className="text-xs text-gray-400">{selectedBooking.customer_phone}</p>
-                    )}
-                  </div>
                 </div>
               )}
+              {selectedBooking.duration_minutes && (
+                <div className="rounded-xl p-3 bg-[#182034] border border-slate-700/80">
+                  <p className="text-xs text-slate-400 mb-1">Est. Duration</p>
+                  <p className="text-sm font-medium text-slate-50">
+                    ~{selectedBooking.duration_minutes} min
+                  </p>
+                </div>
+              )}
+              {selectedBooking.flight_number && (
+                <div className="rounded-xl p-3 bg-[#182034] border border-slate-700/80">
+                  <p className="text-xs text-slate-400 mb-1">Flight</p>
+                  <p className="text-sm font-medium text-slate-50 flex items-center gap-1">
+                    <Plane className="w-3.5 h-3.5" aria-hidden="true" />
+                    {selectedBooking.flight_number}
+                  </p>
+                </div>
+              )}
+              {selectedBooking.passengers && (
+                <div className="rounded-xl p-3 bg-[#182034] border border-slate-700/80">
+                  <p className="text-xs text-slate-400 mb-1">Passengers</p>
+                  <p className="text-sm font-medium text-slate-50 flex items-center gap-1">
+                    <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                    {selectedBooking.passengers}
+                  </p>
+                </div>
+              )}
+              {selectedBooking.luggage && (
+                <div className="rounded-xl p-3 bg-[#182034] border border-slate-700/80">
+                  <p className="text-xs text-slate-400 mb-1">Luggage</p>
+                  <p className="text-sm font-medium text-slate-50 flex items-center gap-1">
+                    <Briefcase className="w-3.5 h-3.5" aria-hidden="true" />
+                    {selectedBooking.luggage} bags
+                  </p>
+                </div>
+              )}
+            </div>
 
-              {/* Pricing */}
-              <div className="mb-6">
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-xs text-gray-500">Pricing</h3>
-                  {selectedBooking.status === "PENDING" && !showPriceOverride && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowPriceOverride(true);
-                        setPriceOverrideValue(selectedBooking.final_price?.toString() || "");
-                      }}
-                      className="text-xs text-[#00d4ff] hover:underline flex items-center gap-1"
-                    >
-                      <Edit2 className="w-3 h-3" aria-hidden="true" />
-                      Override
-                    </button>
+            {(selectedBooking.customer_name ||
+              selectedBooking.customer_email ||
+              selectedBooking.customer_phone) && (
+              <div className="mb-5">
+                <h3 className="text-xs font-semibold text-slate-400 mb-2">
+                  Customer
+                </h3>
+                <div className="rounded-xl p-3 bg-[#182034] border border-slate-700/80 space-y-1">
+                  {selectedBooking.customer_name && (
+                    <p className="text-sm text-slate-50">
+                      {selectedBooking.customer_name}
+                    </p>
+                  )}
+                  {selectedBooking.customer_email && (
+                    <p className="text-xs text-slate-300">
+                      {selectedBooking.customer_email}
+                    </p>
+                  )}
+                  {selectedBooking.customer_phone && (
+                    <p className="text-xs text-slate-300">
+                      {selectedBooking.customer_phone}
+                    </p>
                   )}
                 </div>
-                
-                {showPriceOverride ? (
-                  <div className="glass rounded-xl p-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-gray-400">$</span>
-                      <input
-                        type="number"
-                        value={priceOverrideValue}
-                        onChange={(e) => setPriceOverrideValue(e.target.value)}
-                        aria-label="Override price in dollars"
-                        className="flex-1 px-3 py-2 rounded-lg input-glass text-sm"
-                        placeholder="Enter new price"
-                        step="0.01"
-                        min="0"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handlePriceOverride(selectedBooking.id)}
-                        disabled={actionLoading || !priceOverrideValue}
-                        className="px-3 py-2 rounded-lg btn-neon text-sm disabled:opacity-50"
-                      >
-                        {actionLoading ? "..." : "Save"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowPriceOverride(false);
-                          setPriceOverrideValue("");
-                        }}
-                        className="px-3 py-2 rounded-lg glass text-sm"
-                      >
-                        Cancel
-                      </button>
-                    </div>
+              </div>
+            )}
+
+            <div className="mb-5">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-xs font-semibold text-slate-400">
+                  Pricing
+                </h3>
+                {selectedBooking.status === "PENDING" && !showPriceOverride && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPriceOverride(true);
+                      setPriceOverrideValue(
+                        selectedBooking.final_price?.toString() || ""
+                      );
+                    }}
+                    className="text-xs text-indigo-300 hover:text-indigo-200 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Edit2 className="w-3 h-3" aria-hidden="true" />
+                    Override
+                  </button>
+                )}
+              </div>
+
+              {showPriceOverride ? (
+                <div className="rounded-xl p-3 bg-[#182034] border border-slate-700/80 flex items-center gap-2">
+                  <div className="flex-1">
+                    <Input
+                      type="number"
+                      value={priceOverrideValue}
+                      onChange={(e) => setPriceOverrideValue(e.target.value)}
+                      aria-label="Override price in dollars"
+                      placeholder="Enter new price"
+                      step="0.01"
+                      min="0"
+                    />
                   </div>
-                ) : (
-                  <div className="glass rounded-xl p-4 flex items-center justify-between">
-                    <div>
-                      {selectedBooking.price_override && selectedBooking.original_price && (
-                        <p className="text-xs text-gray-500 line-through mb-1">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => handlePriceOverride(selectedBooking.id)}
+                    disabled={actionLoading || !priceOverrideValue}
+                  >
+                    {actionLoading ? "..." : "Save"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setShowPriceOverride(false);
+                      setPriceOverrideValue("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <div className="rounded-xl p-4 bg-[#182034] border border-slate-700/80 flex items-center justify-between">
+                  <div>
+                    {selectedBooking.price_override &&
+                      selectedBooking.original_price && (
+                        <p className="text-xs text-slate-400 line-through mb-1">
                           ${selectedBooking.original_price.toFixed(2)}
                         </p>
                       )}
-                      <p className="text-2xl font-bold text-[#00d4ff]">
-                        ${selectedBooking.final_price?.toFixed(2) || "—"}
-                      </p>
-                    </div>
-                    {selectedBooking.price_override && (
-                      <span className="px-2 py-1 rounded-full bg-yellow-500/20 text-yellow-400 text-xs">
-                        Adjusted
-                      </span>
-                    )}
+                    <p className="text-2xl font-bold text-indigo-300 tabular-nums">
+                      ${selectedBooking.final_price?.toFixed(2) || "—"}
+                    </p>
                   </div>
-                )}
-              </div>
-
-              {/* Actions */}
-              {selectedBooking.status === "PENDING" && selectedBooking.id && (
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleConfirm(selectedBooking.id)}
-                    disabled={actionLoading}
-                    className="flex-1 px-4 py-3 rounded-xl bg-green-500/20 text-green-400 hover:bg-green-500/30 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                  >
-                    <Check className="w-5 h-5" aria-hidden="true" />
-                    Confirm Booking
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowRejectModal(true)}
-                    disabled={actionLoading}
-                    className="flex-1 px-4 py-3 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                  >
-                    <X className="w-5 h-5" aria-hidden="true" />
-                    Reject
-                  </button>
-                </div>
-              )}
-
-              {/* Status Badge for Confirmed/Rejected/Completed */}
-              {selectedBooking.status !== "PENDING" && (
-                <div className="space-y-3">
-                  <div
-                    className={`text-center py-3 rounded-xl ${
-                      selectedBooking.status === "CONFIRMED"
-                        ? "bg-green-500/20 text-green-400"
-                        : selectedBooking.status === "COMPLETED"
-                        ? "bg-[#00d4ff]/20 text-[#00d4ff]"
-                        : "bg-red-500/20 text-red-400"
-                    }`}
-                  >
-                    <p className="font-medium">{selectedBooking.status}</p>
-                    {selectedBooking.confirmed_at && (
-                      <p className="text-xs opacity-70 mt-1">
-                        Confirmed {formatDate(selectedBooking.confirmed_at)}
-                      </p>
-                    )}
-                    {selectedBooking.rejection_reason && (
-                      <p className="text-xs opacity-70 mt-1">
-                        Reason: {selectedBooking.rejection_reason}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Assigned Driver Status for CONFIRMED rides */}
-                  {selectedBooking.status === "CONFIRMED" && selectedBooking.assigned_driver && (
-                    <div className="glass rounded-xl p-4 mt-4 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-green-500/20 flex items-center justify-center">
-                          <User className="w-5 h-5 text-green-400" />
-                        </div>
-                        <div>
-                          <p className="font-medium">{selectedBooking.assigned_driver.name}</p>
-                          <p className="text-sm text-gray-400">{selectedBooking.assigned_driver.phone}</p>
-                        </div>
-                      </div>
-                      <div className="px-2 py-1 rounded-full bg-green-500/20 text-green-400 text-xs">
-                        Assigned
-                      </div>
-                    </div>
+                  {selectedBooking.price_override && (
+                    <Badge variant="warning">Adjusted</Badge>
                   )}
                 </div>
               )}
+            </div>
 
-              {/* Driver Assignment (for confirmed bookings) */}
-              {selectedBooking.status === "CONFIRMED" && (
-                <div className="glass rounded-xl p-4 mt-4">
-                  <h4 className="text-sm font-medium text-gray-400 mb-3">Assign Driver</h4>
-                  {selectedBooking.assigned_driver ? (
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-green-500/20 flex items-center justify-center">
-                        <User className="w-5 h-5 text-green-400" />
+            {selectedBooking.status === "PENDING" && selectedBooking.id && (
+              <div className="flex gap-3">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => handleConfirm(selectedBooking.id)}
+                  disabled={actionLoading}
+                  className="flex-1 bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25"
+                >
+                  <Check className="w-4 h-4" aria-hidden="true" />
+                  Confirm Booking
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="lg"
+                  onClick={() => setShowRejectModal(true)}
+                  disabled={actionLoading}
+                  className="flex-1"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                  Reject
+                </Button>
+              </div>
+            )}
+
+            {selectedBooking.status !== "PENDING" && (
+              <div className="space-y-3">
+                <div
+                  className={`text-center py-3 rounded-xl border ${
+                    selectedBooking.status === "CONFIRMED"
+                      ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+                      : selectedBooking.status === "COMPLETED"
+                        ? "bg-indigo-500/15 border-indigo-500/30 text-indigo-300"
+                        : "bg-rose-500/15 border-rose-500/30 text-rose-300"
+                  }`}
+                >
+                  <p className="font-semibold text-sm">
+                    {selectedBooking.status}
+                  </p>
+                  {selectedBooking.confirmed_at && (
+                    <p className="text-xs opacity-90 mt-1">
+                      Confirmed{" "}
+                      {formatDate(selectedBooking.confirmed_at, shop?.timezone)}
+                    </p>
+                  )}
+                  {selectedBooking.rejection_reason && (
+                    <p className="text-xs opacity-90 mt-1">
+                      Reason: {selectedBooking.rejection_reason}
+                    </p>
+                  )}
+                </div>
+
+                {selectedBooking.status === "CONFIRMED" &&
+                  selectedBooking.assigned_driver && (
+                    <div className="rounded-xl p-4 bg-[#182034] border border-slate-700/80 flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+                          <User
+                            className="w-5 h-5 text-emerald-300"
+                            aria-hidden="true"
+                          />
+                        </div>
+                        <div>
+                          <p className="font-medium text-slate-50">
+                            {selectedBooking.assigned_driver.name}
+                          </p>
+                          <p className="text-xs text-slate-300">
+                            {selectedBooking.assigned_driver.phone}
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="font-medium">{selectedBooking.assigned_driver.name}</p>
-                        <p className="text-sm text-gray-400">{selectedBooking.assigned_driver.phone}</p>
-                      </div>
+                      <Badge variant="success">Assigned</Badge>
                     </div>
-                  ) : (
-                    <div className="flex gap-2">
-                      <select
-                        value={selectedDriverId}
-                        onChange={(e) => setSelectedDriverId(e.target.value)}
-                        aria-label="Select driver to assign"
-                        className="flex-1 px-3 py-2 rounded-lg input-glass text-sm"
-                      >
-                        <option value="">Select a driver...</option>
-                        {drivers.filter(d => d.status === "ACTIVE").map((driver) => (
+                  )}
+              </div>
+            )}
+
+            {selectedBooking.status === "CONFIRMED" && (
+              <div className="rounded-xl p-4 bg-[#182034] border border-slate-700/80 mt-4">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
+                  Assign Driver
+                </h4>
+                {selectedBooking.assigned_driver ? (
+                  <p className="text-sm text-slate-200">
+                    Assigned to {selectedBooking.assigned_driver.name}
+                  </p>
+                ) : (
+                  <div className="flex gap-2">
+                    <select
+                      value={selectedDriverId}
+                      onChange={(e) => setSelectedDriverId(e.target.value)}
+                      aria-label="Select driver to assign"
+                      className="flex-1 h-10 px-3 rounded-xl bg-[#111726] border border-slate-800/90 text-sm text-slate-50 focus:outline-none focus:border-indigo-400"
+                    >
+                      <option value="">Select a driver...</option>
+                      {drivers
+                        .filter((d) => d.status === "ACTIVE")
+                        .map((driver) => (
                           <option key={driver.id} value={driver.id}>
                             {driver.name} - {driver.phone}
                           </option>
                         ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          console.log("Assign button clicked", {
-                            selectedBookingId: selectedBooking.id,
-                            selectedBooking: selectedBooking,
-                            selectedDriverId: selectedDriverId,
-                            hasId: !!selectedBooking.id
-                          });
-                          if (selectedDriverId && selectedBooking.id) {
-                            handleAssignDriver(selectedBooking.id, selectedDriverId);
-                          } else {
-                            console.error("Missing ID:", { 
-                              bookingId: selectedBooking.id, 
-                              driverId: selectedDriverId 
-                            });
-                            setError("Please select a driver and ensure booking has valid ID");
-                            setErrorType("validation");
-                          }
-                        }}
-                        disabled={!selectedDriverId || actionLoading}
-                        className="px-4 py-2 rounded-lg btn-neon text-sm disabled:opacity-50"
-                      >
-                        Assign
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Add Driver Modal */}
-      <AnimatePresence>
-        {showAddDriverModal && (
-          <div
-            className="fixed inset-0 z-[110] flex items-center justify-center p-4"
-            onClick={() => setShowAddDriverModal(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="cab-add-driver-modal-title"
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              onClick={(e) => e.stopPropagation()}
-              className="glass-strong rounded-2xl shadow-neon p-6 max-w-md w-full relative border border-white/10"
-            >
-              <h3 id="cab-add-driver-modal-title" className="text-lg font-bold mb-4">Add New Driver</h3>
-              
-              <div className="space-y-4">
-                <div>
-                  <label htmlFor="cab-driver-name" className="block text-sm text-gray-400 mb-1">Name *</label>
-                  <input
-                    id="cab-driver-name"
-                    type="text"
-                    value={newDriverName}
-                    onChange={(e) => setNewDriverName(e.target.value)}
-                    placeholder="Driver's full name"
-                    className="w-full px-3 py-2 rounded-lg input-glass text-sm"
-                  />
-                </div>
-                
-                <div>
-                  <label htmlFor="cab-driver-phone" className="block text-sm text-gray-400 mb-1">Phone *</label>
-                  <input
-                    id="cab-driver-phone"
-                    type="tel"
-                    value={newDriverPhone}
-                    onChange={(e) => setNewDriverPhone(e.target.value)}
-                    placeholder="+1234567890"
-                    className="w-full px-3 py-2 rounded-lg input-glass text-sm"
-                  />
-                </div>
-                
-                <div>
-                  <label htmlFor="cab-driver-whatsapp" className="block text-sm text-gray-400 mb-1">WhatsApp (optional)</label>
-                  <input
-                    id="cab-driver-whatsapp"
-                    type="tel"
-                    value={newDriverWhatsapp}
-                    onChange={(e) => setNewDriverWhatsapp(e.target.value)}
-                    placeholder="+1234567890"
-                    className="w-full px-3 py-2 rounded-lg input-glass text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-3 mt-6">
-                <button
-                  type="button"
-                  onClick={handleAddDriver}
-                  disabled={driverLoading || !newDriverName || !newDriverPhone}
-                  className="flex-1 px-4 py-2 rounded-xl btn-neon text-sm disabled:opacity-50"
-                >
-                  {driverLoading ? "Adding..." : "Add Driver"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddDriverModal(false);
-                    setNewDriverName("");
-                    setNewDriverPhone("");
-                    setNewDriverWhatsapp("");
-                  }}
-                  className="flex-1 px-4 py-2 rounded-xl glass hover:bg-white/10 transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Reject Modal */}
-      <AnimatePresence>
-        {showRejectModal && selectedBooking && (
-          <div
-            className="fixed inset-0 z-[110] flex items-center justify-center p-4"
-            onClick={() => setShowRejectModal(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="cab-reject-modal-title"
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              onClick={(e) => e.stopPropagation()}
-              className="glass-strong rounded-2xl shadow-neon p-6 max-w-md w-full relative border border-white/10"
-            >
-              <h3 id="cab-reject-modal-title" className="text-lg font-bold mb-4">Reject Booking?</h3>
-              <p className="text-sm text-gray-400 mb-4">
-                Please provide a reason for rejecting this booking request.
-              </p>
-              <textarea
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                placeholder="Reason for rejection (optional)"
-                aria-label="Reason for rejection"
-                rows={3}
-                className="w-full px-3 py-2 rounded-lg input-glass text-sm mb-4 resize-none"
-              />
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => handleReject(selectedBooking.id)}
-                  disabled={actionLoading}
-                  className="flex-1 px-4 py-2 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors disabled:opacity-50"
-                >
-                  {actionLoading ? "Rejecting..." : "Confirm Rejection"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowRejectModal(false);
-                    setRejectReason("");
-                  }}
-                  className="flex-1 px-4 py-2 rounded-xl glass hover:bg-white/10 transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Pricing Settings Modal */}
-      <AnimatePresence>
-        {showPricingModal && (
-          <div
-            className="fixed inset-0 z-[110] flex items-center justify-center p-4"
-            onClick={() => setShowPricingModal(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="cab-pricing-modal-title"
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              onClick={(e) => e.stopPropagation()}
-              className="glass-strong rounded-2xl shadow-neon p-6 max-w-lg w-full relative border border-white/10 max-h-[90vh] overflow-y-auto"
-            >
-              <button
-                type="button"
-                onClick={() => setShowPricingModal(false)}
-                aria-label="Close pricing settings dialog"
-                className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-              
-              <h2 id="cab-pricing-modal-title" className="text-lg font-bold mb-6">Pricing Settings</h2>
-              <PricingSettings slug={slug} />
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Driver Schedule Modal */}
-      <AnimatePresence>
-        {selectedDriver && (
-          <div
-            className="fixed inset-0 z-[110] flex items-center justify-center p-4"
-            onClick={() => {
-              setSelectedDriver(null);
-              setDriverBookings([]);
-            }}
-          >
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="cab-driver-schedule-modal-title"
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              onClick={(e) => e.stopPropagation()}
-              className="glass-strong rounded-2xl shadow-neon p-6 max-w-2xl w-full relative border border-white/10 max-h-[90vh] overflow-y-auto"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedDriver(null);
-                  setDriverBookings([]);
-                }}
-                aria-label="Close driver schedule dialog"
-                className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-              
-              {/* Driver Info Header */}
-              <div className="mb-6">
-                <div className="flex items-center gap-4 mb-2">
-                  <div className="w-12 h-12 rounded-full bg-purple-500/20 flex items-center justify-center">
-                    <User className="w-6 h-6 text-purple-400" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 id="cab-driver-schedule-modal-title" className="text-xl font-bold">{selectedDriver.name}</h2>
-                    <div className="flex items-center gap-3 text-sm text-gray-400">
-                      <span className="flex items-center gap-1">
-                        <Phone className="w-3 h-3" />
-                        {selectedDriver.phone}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-xs ${
-                          selectedDriver.status === "ACTIVE"
-                            ? "bg-green-500/20 text-green-400"
-                            : "bg-gray-500/20 text-gray-400"
-                        }`}
-                      >
-                        {selectedDriver.status}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Driver's Bookings */}
-              <div>
-                <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
-                  <Calendar className="w-5 h-5 text-[#00d4ff]" />
-                  Scheduled Rides ({driverBookings.length})
-                </h3>
-
-                {driverBookingsLoading ? (
-                  <div className="text-center py-8">
-                    <div className="spinner mb-4" />
-                    <p className="text-gray-400">Loading schedule...</p>
-                  </div>
-                ) : driverBookings.length === 0 ? (
-                  <div className="text-center py-8 glass rounded-xl">
-                    <Calendar className="w-12 h-12 text-gray-600 mx-auto mb-3" />
-                    <p className="text-gray-400">No bookings assigned yet</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {driverBookings.map((booking) => (
-                      <motion.div
-                        key={booking.id}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className="glass rounded-xl p-4 border border-white/5 hover:bg-white/5 transition-colors"
-                      >
-                        <div className="flex items-start justify-between mb-3">
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2 mb-2">
-                              <Clock className="w-4 h-4 text-[#00d4ff]" />
-                              <span className="font-medium">
-                                {new Date(booking.pickup_time).toLocaleString('en-US', {
-                                  timeZone: normalizeTimeZone(shop?.timezone),
-                                  month: 'short',
-                                  day: 'numeric',
-                                  hour: 'numeric',
-                                  minute: '2-digit',
-                                  hour12: true,
-                                })}
-                              </span>
-                            </div>
-                            <div className="space-y-1.5 text-sm">
-                              <div className="flex items-start gap-2">
-                                <MapPin className="w-3.5 h-3.5 text-green-400 mt-0.5 flex-shrink-0" />
-                                <span className="text-gray-300">{booking.pickup_text}</span>
-                              </div>
-                              <div className="flex items-start gap-2">
-                                <MapPin className="w-3.5 h-3.5 text-red-400 mt-0.5 flex-shrink-0" />
-                                <span className="text-gray-300">{booking.drop_text}</span>
-                              </div>
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            {booking.vehicle_type && (
-                              <div className="px-2 py-1 rounded-lg bg-white/5 text-xs text-gray-400 mb-1">
-                                {booking.vehicle_type === "SEDAN_4" ? "Sedan" :
-                                 booking.vehicle_type === "SUV" ? "SUV" : "Van"}
-                              </div>
-                            )}
-                            {booking.final_price && (
-                              <div className="text-[#00d4ff] font-semibold">
-                                ${booking.final_price.toFixed(2)}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        {booking.customer_name && (
-                          <div className="flex items-center gap-2 text-xs text-gray-500 pt-2 border-t border-white/5">
-                            <User className="w-3 h-3" />
-                            <span>{booking.customer_name}</span>
-                            {booking.customer_phone && (
-                              <span className="ml-auto">{booking.customer_phone}</span>
-                            )}
-                          </div>
-                        )}
-                      </motion.div>
-                    ))}
+                    </select>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="md"
+                      onClick={() => {
+                        if (selectedDriverId && selectedBooking.id) {
+                          handleAssignDriver(
+                            selectedBooking.id,
+                            selectedDriverId
+                          );
+                        } else {
+                          setError(
+                            "Please select a driver and ensure booking has valid ID"
+                          );
+                          setErrorType("validation");
+                        }
+                      }}
+                      disabled={!selectedDriverId || actionLoading}
+                    >
+                      Assign
+                    </Button>
                   </div>
                 )}
               </div>
-            </motion.div>
+            )}
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
-      {/* Spinner Style */}
-      <style jsx>{`
-        .spinner {
-          width: 24px;
-          height: 24px;
-          border: 2px solid rgba(0, 212, 255, 0.2);
-          border-top-color: #00d4ff;
-          border-radius: 50%;
-          animation: spin 0.8s linear infinite;
-          margin: 0 auto;
-        }
-        @keyframes spin {
-          to {
-            transform: rotate(360deg);
-          }
-        }
-      `}</style>
+      {/* Add Driver Modal */}
+      {showAddDriverModal && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 overlay"
+          onClick={() => setShowAddDriverModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cab-add-driver-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#111726] border border-slate-800/90 rounded-2xl shadow-2xl p-6 max-w-md w-full"
+          >
+            <h3
+              id="cab-add-driver-modal-title"
+              className="text-lg font-bold text-slate-50 mb-4"
+            >
+              Add New Driver
+            </h3>
+
+            <div className="space-y-4">
+              <Input
+                id="cab-driver-name"
+                label="Name *"
+                type="text"
+                value={newDriverName}
+                onChange={(e) => setNewDriverName(e.target.value)}
+                placeholder="Driver's full name"
+              />
+              <Input
+                id="cab-driver-phone"
+                label="Phone *"
+                type="tel"
+                value={newDriverPhone}
+                onChange={(e) => setNewDriverPhone(e.target.value)}
+                placeholder="+1 555-123-4567"
+              />
+              <Input
+                id="cab-driver-whatsapp"
+                label="WhatsApp (optional)"
+                type="tel"
+                value={newDriverWhatsapp}
+                onChange={(e) => setNewDriverWhatsapp(e.target.value)}
+                placeholder="+1 555-123-4567"
+              />
+            </div>
+
+            <div className="flex gap-3 mt-6">
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={handleAddDriver}
+                disabled={driverLoading || !newDriverName || !newDriverPhone}
+                loading={driverLoading}
+                className="flex-1"
+              >
+                Add Driver
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={() => {
+                  setShowAddDriverModal(false);
+                  setNewDriverName("");
+                  setNewDriverPhone("");
+                  setNewDriverWhatsapp("");
+                }}
+                className="flex-1"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Modal */}
+      {showRejectModal && selectedBooking && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 overlay"
+          onClick={() => setShowRejectModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cab-reject-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#111726] border border-slate-800/90 rounded-2xl shadow-2xl p-6 max-w-md w-full space-y-4"
+          >
+            <h3
+              id="cab-reject-modal-title"
+              className="text-lg font-bold text-slate-50"
+            >
+              Reject Booking?
+            </h3>
+            <p className="text-sm text-slate-300">
+              Please provide a reason for rejecting this booking request.
+            </p>
+            <Textarea
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Reason for rejection (optional)"
+              aria-label="Reason for rejection"
+              rows={3}
+            />
+            <div className="flex gap-3">
+              <Button
+                type="button"
+                variant="danger"
+                size="md"
+                onClick={() => handleReject(selectedBooking.id)}
+                disabled={actionLoading}
+                className="flex-1"
+              >
+                {actionLoading ? "Rejecting..." : "Confirm Rejection"}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={() => {
+                  setShowRejectModal(false);
+                  setRejectReason("");
+                }}
+                className="flex-1"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pricing Settings Modal */}
+      {showPricingModal && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 overlay"
+          onClick={() => setShowPricingModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cab-pricing-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#111726] border border-slate-800/90 rounded-2xl shadow-2xl p-6 max-w-lg w-full relative max-h-[90vh] overflow-y-auto"
+          >
+            <button
+              type="button"
+              onClick={() => setShowPricingModal(false)}
+              aria-label="Close pricing settings dialog"
+              className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[#182034] text-slate-400 hover:text-slate-50 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" aria-hidden="true" />
+            </button>
+
+            <h2
+              id="cab-pricing-modal-title"
+              className="text-lg font-bold text-slate-50 mb-5"
+            >
+              Pricing Settings
+            </h2>
+            <PricingSettings slug={slug} />
+          </div>
+        </div>
+      )}
+
+      {/* Driver Schedule Modal */}
+      {selectedDriver && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 overlay"
+          onClick={() => {
+            setSelectedDriver(null);
+            setDriverBookings([]);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cab-driver-schedule-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#111726] border border-slate-800/90 rounded-2xl shadow-2xl p-6 max-w-2xl w-full relative max-h-[90vh] overflow-y-auto"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedDriver(null);
+                setDriverBookings([]);
+              }}
+              aria-label="Close driver schedule dialog"
+              className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[#182034] text-slate-400 hover:text-slate-50 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" aria-hidden="true" />
+            </button>
+
+            <div className="mb-6 flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 flex items-center justify-center">
+                <User className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <div>
+                <h2
+                  id="cab-driver-schedule-modal-title"
+                  className="text-xl font-bold text-slate-50"
+                >
+                  {selectedDriver.name}
+                </h2>
+                <div className="flex items-center gap-3 text-sm text-slate-300 mt-0.5">
+                  <span className="flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                    {selectedDriver.phone}
+                  </span>
+                  <Badge
+                    variant={
+                      selectedDriver.status === "ACTIVE" ? "success" : "neutral"
+                    }
+                  >
+                    {selectedDriver.status}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+
+            <h3 className="text-sm font-semibold text-slate-50 mb-4 flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-indigo-300" aria-hidden="true" />
+              Scheduled Rides ({driverBookings.length})
+            </h3>
+
+            {driverBookingsLoading ? (
+              <div className="text-center py-8">
+                <Loader2
+                  className="w-6 h-6 text-indigo-400 animate-spin mx-auto mb-2"
+                  aria-hidden="true"
+                />
+                <p className="text-sm text-slate-300">Loading schedule...</p>
+              </div>
+            ) : driverBookings.length === 0 ? (
+              <div className="text-center py-8 rounded-xl bg-[#182034] border border-slate-700/80">
+                <Calendar
+                  className="w-10 h-10 text-slate-400 mx-auto mb-2"
+                  aria-hidden="true"
+                />
+                <p className="text-sm text-slate-300">
+                  No bookings assigned yet
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {driverBookings.map((booking) => (
+                  <div
+                    key={booking.id}
+                    className="rounded-xl p-4 bg-[#182034] border border-slate-700/80"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-2 text-sm font-medium text-slate-50">
+                          <Clock
+                            className="w-4 h-4 text-indigo-300"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {new Date(booking.pickup_time).toLocaleString(
+                              "en-US",
+                              {
+                                timeZone: normalizeTimeZone(shop?.timezone),
+                                month: "short",
+                                day: "numeric",
+                                hour: "numeric",
+                                minute: "2-digit",
+                                hour12: true,
+                              }
+                            )}
+                          </span>
+                        </div>
+                        <div className="flex items-start gap-2 text-xs text-slate-200">
+                          <MapPin
+                            className="w-3.5 h-3.5 text-emerald-300 mt-0.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>{booking.pickup_text}</span>
+                        </div>
+                        <div className="flex items-start gap-2 text-xs text-slate-200">
+                          <MapPin
+                            className="w-3.5 h-3.5 text-rose-300 mt-0.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>{booking.drop_text}</span>
+                        </div>
+                      </div>
+
+                      <div className="text-right space-y-1">
+                        {booking.vehicle_type && (
+                          <Badge variant="neutral">
+                            {booking.vehicle_type === "SEDAN_4"
+                              ? "Sedan"
+                              : booking.vehicle_type === "SUV"
+                                ? "SUV"
+                                : "Van"}
+                          </Badge>
+                        )}
+                        {booking.final_price && (
+                          <div className="text-indigo-300 font-semibold tabular-nums">
+                            ${booking.final_price.toFixed(2)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {booking.customer_name && (
+                      <div className="flex items-center gap-2 text-xs text-slate-400 pt-2 mt-2 border-t border-slate-700/80">
+                        <User className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{booking.customer_name}</span>
+                        {booking.customer_phone && (
+                          <span className="ml-auto">
+                            {booking.customer_phone}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

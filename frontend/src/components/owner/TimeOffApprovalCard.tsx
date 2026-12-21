@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
 import { Calendar, CheckCircle, XCircle } from "lucide-react";
+import { Badge, Button, Card } from "@/components/ui";
 import type { TimeOffRequestItem } from "@/hooks/useOwnerTimeOffRequests";
 import type { OwnerStylist } from "@/lib/owner-types";
 
@@ -27,58 +27,61 @@ export function TimeOffApprovalCard({
 }: TimeOffApprovalCardProps) {
   const safeRequests = Array.isArray(requests) ? requests : [];
   const safeStylists = Array.isArray(stylists) ? stylists : [];
+
   return (
-    <div className="glass-card rounded-2xl p-4 border border-white/5">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-amber-400" />
+    <Card className="p-6">
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <h3 className="text-sm font-semibold text-slate-50 flex items-center gap-2">
+          <Calendar className="w-4 h-4 text-amber-300" aria-hidden="true" />
           Pending Time Off Requests
         </h3>
         <button
+          type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="text-xs text-gray-400 hover:text-[#00d4ff] transition-colors"
+          className="text-xs font-medium text-indigo-300 hover:text-indigo-200 transition-colors cursor-pointer disabled:opacity-50"
         >
           {loading ? "Loading..." : "Refresh"}
         </button>
       </div>
 
       {loading && safeRequests.length === 0 ? (
-        <div className="text-xs text-gray-500 flex items-center gap-2">
-          <div className="spinner w-4 h-4" />
-          Loading...
+        <div className="text-xs text-slate-300 flex items-center gap-2">
+          <div className="spinner w-4 h-4" aria-hidden="true" />
+          <span>Loading...</span>
         </div>
       ) : safeRequests.length === 0 ? (
-        <div className="text-xs text-gray-500 py-4 text-center">
+        <div className="text-xs text-slate-400 py-4 text-center">
           No pending requests
         </div>
       ) : (
-        <div className="space-y-3 max-h-64 overflow-y-auto scrollbar-hide">
+        <div className="space-y-3 max-h-72 overflow-y-auto scrollbar-hide">
           {safeRequests.map((request) => {
             const stylist = safeStylists.find((s) => s.id === request.stylist_id);
-            const stylistLabel = request.stylist_name || stylist?.name || `Stylist #${request.stylist_id}`;
-            const startDateValid = request.start_date && !Number.isNaN(Date.parse(request.start_date));
-            const endDateValid = request.end_date && !Number.isNaN(Date.parse(request.end_date));
+            const stylistLabel =
+              request.stylist_name ||
+              stylist?.name ||
+              `Stylist #${request.stylist_id}`;
+            const startDateValid =
+              request.start_date && !Number.isNaN(Date.parse(request.start_date));
+            const endDateValid =
+              request.end_date && !Number.isNaN(Date.parse(request.end_date));
+
             return (
-              <motion.div
+              <div
                 key={request.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="glass rounded-xl p-3 border border-amber-500/20"
+                className="rounded-xl p-3.5 bg-[#182034] border border-amber-500/30 space-y-2.5"
               >
-                <div className="flex justify-between items-start mb-2">
-                  <div>
-                    <span className="text-sm font-medium text-white">
-                      {stylistLabel}
-                    </span>
-                    <span className="text-xs text-amber-400 ml-2 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/30">
-                      Pending
-                    </span>
-                  </div>
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-sm font-medium text-slate-50">
+                    {stylistLabel}
+                  </span>
+                  <Badge variant="warning">Pending</Badge>
                 </div>
-                <div className="text-xs text-gray-400 mb-2">
-                  <span className="flex items-center gap-1">
-                    <Calendar className="w-3 h-3" />
+
+                <div className="text-xs text-slate-300">
+                  <span className="flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
                     {startDateValid
                       ? new Date(request.start_date).toLocaleDateString("en-US", {
                           month: "short",
@@ -96,32 +99,41 @@ export function TimeOffApprovalCard({
                     )}
                   </span>
                   {request.reason && (
-                    <p className="mt-1 text-gray-500 italic">{request.reason}</p>
+                    <p className="mt-1 text-slate-400 italic">{request.reason}</p>
                   )}
                 </div>
+
                 <div className="flex gap-2">
-                  <button
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
                     onClick={() => onApprove(request.id)}
                     disabled={reviewLoading === request.id}
-                    className="flex-1 py-1.5 px-3 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/30 transition-all flex items-center justify-center gap-1 disabled:opacity-50"
+                    className="flex-1 bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25"
                   >
-                    <CheckCircle className="w-3 h-3" />
+                    <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" />
                     Approve
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
                     onClick={() => onReject(request.id)}
                     disabled={reviewLoading === request.id}
-                    className="flex-1 py-1.5 px-3 rounded-lg text-xs font-medium bg-red-500/20 text-red-400 border border-red-500/30 hover:bg-red-500/30 transition-all flex items-center justify-center gap-1 disabled:opacity-50"
+                    className="flex-1"
                   >
-                    <XCircle className="w-3 h-3" />
+                    <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
                     Reject
-                  </button>
+                  </Button>
                 </div>
-              </motion.div>
+              </div>
             );
           })}
         </div>
       )}
-    </div>
+    </Card>
   );
 }
+
+export default TimeOffApprovalCard;

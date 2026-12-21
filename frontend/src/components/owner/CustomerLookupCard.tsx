@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
-import { Search, User, AlertCircle } from "lucide-react";
+import { AlertCircle, Search, User } from "lucide-react";
+import { Button, Card, Input } from "@/components/ui";
 import type { CustomerProfile } from "@/hooks/useOwnerCustomerLookup";
 
 interface CustomerLookupCardProps {
@@ -23,102 +23,93 @@ export function CustomerLookupCard({
   onSearch,
 }: CustomerLookupCardProps) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 0.1 }}
-      className="glass-card rounded-2xl p-6 border border-white/5"
-    >
-      <h2 className="text-sm font-semibold text-white mb-2 flex items-center gap-2">
-        <Search className="w-4 h-4 text-[#00d4ff]" />
+    <Card className="p-6">
+      <h2 className="text-sm font-semibold text-slate-50 mb-1 flex items-center gap-2">
+        <Search className="w-4 h-4 text-indigo-300" aria-hidden="true" />
         Customer lookup
       </h2>
-      <p className="text-xs text-gray-500 mb-4">Quick profile by email or phone.</p>
+      <p className="text-xs text-slate-400 mb-4">
+        Quick profile by email or phone.
+      </p>
+
       <div className="flex gap-2">
-        <input
-          type="text"
-          value={identity}
-          onChange={(e) => onIdentityChange(e.target.value)}
-          placeholder="Email or phone number"
-          className="flex-1 px-4 py-2 rounded-full input-glass text-xs"
-          onKeyDown={(e) => e.key === "Enter" && onSearch()}
-        />
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
+        <div className="flex-1 min-w-0">
+          <Input
+            type="text"
+            value={identity}
+            onChange={(e) => onIdentityChange(e.target.value)}
+            placeholder="Email or phone number"
+            aria-label="Customer email or phone lookup"
+            onKeyDown={(e) => e.key === "Enter" && onSearch()}
+          />
+        </div>
+        <Button
+          type="button"
+          variant="primary"
+          size="md"
           onClick={onSearch}
           disabled={!identity.trim() || loading}
-          className="px-4 py-2 rounded-full btn-neon text-xs font-medium disabled:opacity-60 flex items-center gap-1"
+          loading={loading}
         >
-          {loading ? (
-            <>
-              <div className="spinner w-3 h-3" />
-              Searching...
-            </>
-          ) : (
-            <>
-              <Search className="w-3 h-3" />
-              Search
-            </>
-          )}
-        </motion.button>
+          <Search className="w-3.5 h-3.5" aria-hidden="true" />
+          Search
+        </Button>
       </div>
-      
+
       {error && (
-        <p className="mt-3 text-xs text-red-400 flex items-center gap-1">
-          <AlertCircle className="w-3 h-3" />
-          {error}
+        <p role="alert" className="mt-3 text-xs text-rose-300 flex items-center gap-1.5">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </p>
       )}
-      
+
       {profile && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mt-4 glass rounded-xl p-4 text-xs text-gray-300 space-y-2 border border-white/5"
-        >
-          <div className="flex justify-between">
-            <span className="text-gray-500 flex items-center gap-1">
-              <User className="w-3 h-3" /> Customer
+        <div className="mt-4 rounded-xl p-4 bg-[#182034] border border-slate-700/80 text-xs text-slate-200 space-y-2.5">
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-400 flex items-center gap-1.5">
+              <User className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
+              Customer
             </span>
-            <span className="font-medium text-white">
+            <span className="font-medium text-slate-50">
               {profile.name || profile.email || profile.phone || "Guest"}
             </span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-gray-500">Preferred stylist</span>
-            <span className="font-medium">
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-400">Preferred stylist</span>
+            <span className="font-medium text-slate-50">
               {profile.preferred_stylist || "—"}
             </span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-gray-500">Last service</span>
-            <span className="font-medium">
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-400">Last service</span>
+            <span className="font-medium text-slate-50">
               {profile.last_service || "—"}
             </span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-gray-500">Average spend</span>
-            <span className="font-medium text-[#00d4ff]">
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-400">Average spend</span>
+            <span className="font-semibold text-indigo-300 tabular-nums">
               ${(profile.average_spend_cents / 100).toFixed(2)}
             </span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-gray-500">Total bookings</span>
-            <span className="font-medium">
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-400">Total bookings</span>
+            <span className="font-medium text-slate-50 tabular-nums">
               {profile.total_bookings}
             </span>
           </div>
           {profile.last_booking_at && (
-            <div className="flex justify-between">
-              <span className="text-gray-500">Last visit</span>
-              <span className="font-medium">
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-400">Last visit</span>
+              <span className="font-medium text-slate-50">
                 {new Date(profile.last_booking_at).toLocaleDateString()}
               </span>
             </div>
           )}
-        </motion.div>
+        </div>
       )}
-    </motion.div>
+    </Card>
   );
 }
+
+export default CustomerLookupCard;

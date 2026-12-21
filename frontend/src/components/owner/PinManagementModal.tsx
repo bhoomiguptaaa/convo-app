@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
-import { X, Shield, CheckCircle, Lock, Unlock } from "lucide-react";
+import { CheckCircle, Lock, Shield, Unlock, X } from "lucide-react";
+import { Button, Input } from "@/components/ui";
 import type { PinStatus } from "@/hooks/useOwnerPinManagement";
 
 interface PinManagementModalProps {
@@ -34,95 +34,114 @@ export function PinManagementModal({
 
   return (
     <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 overlay">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        className="glass-strong rounded-2xl shadow-neon p-6 max-w-sm w-full relative border border-white/10"
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pin-management-modal-title"
+        className="bg-[#111726] border border-slate-800/90 rounded-2xl shadow-2xl p-6 max-w-sm w-full relative"
       >
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
+          aria-label="Close PIN dialog"
+          className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[#182034] text-slate-400 hover:text-slate-50 transition-colors cursor-pointer"
         >
-          <X className="w-5 h-5" />
+          <X className="w-5 h-5" aria-hidden="true" />
         </button>
-        <div className="mb-4">
-          <h3 className="text-lg font-semibold text-white flex items-center gap-2">
-            <Shield className="w-5 h-5 text-[#00d4ff]" />
+
+        <div className="mb-4 pr-8">
+          <h3
+            id="pin-management-modal-title"
+            className="text-lg font-semibold text-slate-50 flex items-center gap-2"
+          >
+            <Shield className="w-5 h-5 text-indigo-300" aria-hidden="true" />
             Employee PIN
           </h3>
-          <p className="text-xs text-gray-400">{stylistName}</p>
+          <p className="text-xs text-slate-300 mt-0.5">{stylistName}</p>
         </div>
 
         {pinStatus?.has_pin ? (
           <div className="space-y-4">
-            <div className="glass rounded-xl p-4 border border-emerald-500/20">
-              <div className="flex items-center gap-2 text-emerald-400 mb-2">
-                <CheckCircle className="w-4 h-4" />
+            <div className="rounded-xl p-4 bg-[#182034] border border-emerald-500/30">
+              <div className="flex items-center gap-2 text-emerald-300 mb-1.5">
+                <CheckCircle className="w-4 h-4" aria-hidden="true" />
                 <span className="text-sm font-medium">PIN is set</span>
               </div>
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-slate-300">
                 Set on {new Date(pinStatus.pin_set_at!).toLocaleDateString()}
               </p>
             </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => onRemovePin(stylistId)}
-                disabled={loading}
-                className="flex-1 py-2 px-4 rounded-xl text-sm font-medium bg-red-500/20 text-red-400 border border-red-500/30 hover:bg-red-500/30 transition-all disabled:opacity-50"
-              >
-                {loading ? "Removing..." : "Remove PIN"}
-              </button>
-            </div>
-            <div className="border-t border-white/10 pt-4">
-              <p className="text-xs text-gray-400 mb-3">Or set a new PIN:</p>
+
+            <Button
+              type="button"
+              variant="danger"
+              size="md"
+              onClick={() => onRemovePin(stylistId)}
+              disabled={loading}
+              className="w-full"
+            >
+              {loading ? "Removing..." : "Remove PIN"}
+            </Button>
+
+            <div className="border-t border-slate-800/90 pt-4">
+              <p className="text-xs text-slate-300 mb-2.5">Or set a new PIN:</p>
               <div className="flex gap-2">
-                <input
-                  type="password"
-                  value={pinValue}
-                  onChange={(e) => onPinValueChange(e.target.value)}
-                  placeholder="New PIN (4-8 digits)"
-                  maxLength={8}
-                  className="flex-1 px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white placeholder:text-gray-500 focus:outline-none focus:border-[#00d4ff]/50 text-center tracking-widest"
-                />
-                <button
+                <div className="flex-1">
+                  <Input
+                    type="password"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    value={pinValue}
+                    onChange={(e) => onPinValueChange(e.target.value)}
+                    placeholder="4-8 digits"
+                    maxLength={8}
+                    className="text-center tracking-widest"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
                   onClick={() => onSetPin(stylistId, pinValue)}
                   disabled={loading || pinValue.length < 4}
-                  className="px-4 py-2 rounded-xl text-sm font-medium bg-[#00d4ff]/20 text-[#00d4ff] border border-[#00d4ff]/30 hover:bg-[#00d4ff]/30 transition-all disabled:opacity-50"
                 >
                   Update
-                </button>
+                </Button>
               </div>
             </div>
           </div>
         ) : (
           <div className="space-y-4">
-            <p className="text-sm text-gray-400">
+            <p className="text-sm text-slate-300">
               Set a 4-8 digit PIN so this employee can log in to the Employee Portal.
             </p>
-            <input
+            <Input
               type="password"
+              autoComplete="one-time-code"
+              inputMode="numeric"
               value={pinValue}
               onChange={(e) => onPinValueChange(e.target.value)}
               placeholder="Enter PIN (4-8 digits)"
               maxLength={8}
-              className="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white placeholder:text-gray-500 focus:outline-none focus:border-[#00d4ff]/50 text-center text-xl tracking-widest"
+              className="h-12 text-center text-lg tracking-widest"
             />
-            <button
+            <Button
+              type="button"
+              variant="primary"
+              size="lg"
               onClick={() => onSetPin(stylistId, pinValue)}
               disabled={loading || pinValue.length < 4}
-              className="w-full py-3 px-4 rounded-xl text-sm font-medium bg-gradient-to-r from-[#00d4ff] to-[#00a8cc] text-black hover:shadow-lg hover:shadow-[#00d4ff]/25 transition-all disabled:opacity-50"
+              className="w-full"
             >
               {loading ? "Setting PIN..." : "Set PIN"}
-            </button>
+            </Button>
           </div>
         )}
-      </motion.div>
+      </div>
     </div>
   );
 }
 
-// Button component for stylist card
 interface PinStatusButtonProps {
   stylistId: number;
   stylistName: string;
@@ -140,20 +159,20 @@ export function PinStatusButton({
     <button
       type="button"
       onClick={() => onOpenModal(stylistId, stylistName)}
-      className={`text-[11px] px-2 py-1 rounded-full flex items-center gap-1 transition-all ${
+      className={`text-xs px-2.5 py-1 rounded-full flex items-center gap-1 transition-colors cursor-pointer ${
         pinStatus?.has_pin
-          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20"
-          : "glass border border-white/10 text-gray-400 hover:bg-white/10 hover:text-white"
+          ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25"
+          : "bg-[#182034] border border-slate-700/80 text-slate-300 hover:text-slate-50 hover:border-slate-600"
       }`}
     >
       {pinStatus?.has_pin ? (
         <>
-          <Lock className="w-3 h-3" />
+          <Lock className="w-3 h-3" aria-hidden="true" />
           PIN Set
         </>
       ) : (
         <>
-          <Unlock className="w-3 h-3" />
+          <Unlock className="w-3 h-3" aria-hidden="true" />
           Set PIN
         </>
       )}
