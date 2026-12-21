@@ -15,11 +15,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 # Allow running from repo root or Backend/
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.auth import get_current_user_id
+from app.cab_booking import CabBookingCreateRequest
+from app.cab_models import CabBookingChannel
 from app.core.db import get_session
 from app.main import app
 from app.models import (
@@ -395,3 +398,27 @@ class TestUnifiedCustomerTimeline:
         assert v_body["total_bookings"] == 0
         assert len(v_body["timeline"]) == 1
         assert v_body["timeline"][0]["channel"] == "voice_ivr"
+
+
+class TestCabBookingChannelValidation:
+    def test_cab_booking_request_normalizes_channel_and_rejects_invalid(self):
+        base = {
+            "pickup_text": "Downtown Tempe, AZ",
+            "drop_text": "Phoenix Sky Harbor Airport",
+            "pickup_time": "2026-12-22T17:00:00Z",
+        }
+        req_lower = CabBookingCreateRequest(**base, channel="web")
+        assert req_lower.channel == CabBookingChannel.WEB
+
+        req_upper = CabBookingCreateRequest(**base, channel="WEB")
+        assert req_upper.channel == CabBookingChannel.WEB
+
+        req_padded = CabBookingCreateRequest(**base, channel=" WhatsApp ")
+        assert req_padded.channel == CabBookingChannel.WHATSAPP
+
+        try:
+            CabBookingCreateRequest(**base, channel="carrier_pigeon")
+        except ValidationError as exc:
+            assert "channel" in str(exc)
+        else:  # pragma: no cover
+            raise AssertionError("Expected ValidationError for invalid channel")

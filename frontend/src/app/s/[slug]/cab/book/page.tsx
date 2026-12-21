@@ -160,7 +160,7 @@ export default function CabBookPage() {
           customer_email: customerEmail || undefined,
           customer_phone: customerPhone || undefined,
           notes: notes || undefined,
-          channel: "WEB",
+          channel: "web",
         }),
       });
 

@@ -107,6 +107,14 @@ class CabBookingCreateRequest(BaseModel):
         description="Booking channel: web, whatsapp, phone, chatgpt"
     )
     
+    @field_validator("channel", mode="before")
+    @classmethod
+    def normalize_channel(cls, v: object) -> object:
+        """Accept case-insensitive channel strings while keeping enum validation strict."""
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
     @field_validator("pickup_time")
     @classmethod
     def validate_pickup_time(cls, v: datetime) -> datetime:
