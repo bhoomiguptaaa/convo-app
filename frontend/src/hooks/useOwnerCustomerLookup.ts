@@ -6,21 +6,11 @@
 import { useState, useCallback } from "react";
 import { getApiBase } from "@/lib/owner-utils";
 import { useGetAuthToken } from "@/lib/api.client";
+import type { CustomerProfile, CustomerTimelineEvent } from "@/lib/owner-types";
+
+export type { CustomerProfile, CustomerTimelineEvent };
 
 const API_BASE = getApiBase();
-
-export type CustomerProfile = {
-  email: string | null;
-  phone?: string | null;
-  name: string | null;
-  preferred_stylist: string | null;
-  last_service: string | null;
-  last_stylist: string | null;
-  average_spend_cents: number;
-  total_bookings: number;
-  total_spend_cents: number;
-  last_booking_at: string | null;
-};
 
 export function useOwnerCustomerLookup(shopSlug?: string) {
   const getAuthToken = useGetAuthToken();
@@ -77,6 +67,7 @@ export function useOwnerCustomerLookup(shopSlug?: string) {
           total_bookings: Number(raw.total_bookings ?? 0),
           total_spend_cents: Number(raw.total_spend_cents ?? 0),
           last_booking_at: raw.last_booking_at ?? null,
+          timeline: Array.isArray(raw.timeline) ? raw.timeline : [],
         };
         setProfile(data);
         return data;

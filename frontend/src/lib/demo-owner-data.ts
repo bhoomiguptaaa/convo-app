@@ -6,6 +6,7 @@
 import type {
   AIInsights,
   AnalyticsSummary,
+  AuditLogEvent,
   CallSummary,
   CustomerProfile,
   OwnerPromo,
@@ -609,56 +610,246 @@ export const DEMO_AI_INSIGHTS: AIInsights = {
   ],
 };
 
-export const DEMO_CUSTOMERS: Record<string, CustomerProfile> = {
-  "maya.lin@example.com": {
-    email: "maya.lin@example.com",
-    phone: "+15550191001",
-    name: "Maya Lin",
-    preferred_stylist: "Elena Rostova",
-    last_service: "Balayage & Gloss",
-    last_stylist: "Elena Rostova",
-    average_spend_cents: 24000,
-    total_bookings: 4,
-    total_spend_cents: 96000,
-    last_booking_at: toUtcIsoFromShopDateTime(
-      getDateInTimeZone(DEMO_SHOP_TIMEZONE),
-      "10:00",
-      DEMO_SHOP_TIMEZONE
-    ),
-  },
-  "+15550191001": {
-    email: "maya.lin@example.com",
-    phone: "+15550191001",
-    name: "Maya Lin",
-    preferred_stylist: "Elena Rostova",
-    last_service: "Balayage & Gloss",
-    last_stylist: "Elena Rostova",
-    average_spend_cents: 24000,
-    total_bookings: 4,
-    total_spend_cents: 96000,
-    last_booking_at: toUtcIsoFromShopDateTime(
-      getDateInTimeZone(DEMO_SHOP_TIMEZONE),
-      "10:00",
-      DEMO_SHOP_TIMEZONE
-    ),
-  },
-  "liam.carter@example.com": {
-    email: "liam.carter@example.com",
-    phone: "+15550191002",
-    name: "Liam Carter",
-    preferred_stylist: "Marcus Vance",
-    last_service: "Signature Haircut",
-    last_stylist: "Marcus Vance",
-    average_spend_cents: 8500,
-    total_bookings: 3,
-    total_spend_cents: 25500,
-    last_booking_at: toUtcIsoFromShopDateTime(
-      getDateInTimeZone(DEMO_SHOP_TIMEZONE),
-      "11:30",
-      DEMO_SHOP_TIMEZONE
-    ),
-  },
+export const DEMO_CUSTOMER_PRESETS = [
+  { label: "Maya Lin", identity: "maya.lin@example.com" },
+  { label: "Chloe Bennett", identity: "chloe.bennett@example.com" },
+  { label: "Jordan Patel", identity: "+15550191008" },
+] as const;
+
+const _todayDemoDate = getDateInTimeZone(DEMO_SHOP_TIMEZONE);
+const _yesterdayDemoDate = (() => {
+  const [y, m, d] = _todayDemoDate.split("-").map(Number);
+  const prev = new Date(Date.UTC(y, m - 1, d - 1));
+  return prev.toISOString().slice(0, 10);
+})();
+
+const MAYA_PROFILE: CustomerProfile = {
+  email: "maya.lin@example.com",
+  phone: "+15550191001",
+  name: "Maya Lin",
+  preferred_stylist: "Elena Rostova",
+  last_service: "Balayage & Gloss",
+  last_stylist: "Elena Rostova",
+  average_spend_cents: 24000,
+  total_bookings: 4,
+  total_spend_cents: 96000,
+  last_booking_at: toUtcIsoFromShopDateTime(_todayDemoDate, "10:00", DEMO_SHOP_TIMEZONE),
+  timeline: [
+    {
+      id: "demo-tl-maya-1",
+      channel: "web_chat",
+      timestamp_utc: toUtcIsoFromShopDateTime(_todayDemoDate, "10:00", DEMO_SHOP_TIMEZONE),
+      title: "Balayage & Gloss · CONFIRMED",
+      subtitle: "With Elena Rostova ($240.00)",
+      status: "CONFIRMED",
+      notes: "Warm caramel dimension, ammonia-free gloss",
+    },
+    {
+      id: "demo-tl-maya-2",
+      channel: "voice_ivr",
+      timestamp_utc: toUtcIsoFromShopDateTime(_todayDemoDate, "09:15", DEMO_SHOP_TIMEZONE),
+      title: "Voice IVR Call · Balayage & Gloss",
+      subtitle: "With Elena Rostova · Call CA_DEMO_001",
+      status: "confirmed",
+      notes: "Requested warm caramel dimension; ammonia-free gloss.",
+    },
+    {
+      id: "demo-tl-maya-3",
+      channel: "web_chat",
+      timestamp_utc: toUtcIsoFromShopDateTime(_yesterdayDemoDate, "14:00", DEMO_SHOP_TIMEZONE),
+      title: "Blowout & Style · CONFIRMED",
+      subtitle: "With Elena Rostova ($65.00)",
+      status: "CONFIRMED",
+      notes: "Finished with heat-protectant silk serum",
+    },
+  ],
 };
+
+const CHLOE_PROFILE: CustomerProfile = {
+  email: "chloe.bennett@example.com",
+  phone: "+15550191005",
+  name: "Chloe Bennett",
+  preferred_stylist: "Devon Brooks",
+  last_service: "Express Root Touch-Up",
+  last_stylist: "Devon Brooks",
+  average_spend_cents: 11500,
+  total_bookings: 3,
+  total_spend_cents: 34500,
+  last_booking_at: toUtcIsoFromShopDateTime(_todayDemoDate, "11:30", DEMO_SHOP_TIMEZONE),
+  timeline: [
+    {
+      id: "demo-tl-chloe-1",
+      channel: "web_chat",
+      timestamp_utc: toUtcIsoFromShopDateTime(_todayDemoDate, "11:30", DEMO_SHOP_TIMEZONE),
+      title: "Express Root Touch-Up · CONFIRMED",
+      subtitle: "With Devon Brooks ($115.00)",
+      status: "CONFIRMED",
+      notes: "Neutral brown 4N blend",
+    },
+    {
+      id: "demo-tl-chloe-2",
+      channel: "voice_ivr",
+      timestamp_utc: toUtcIsoFromShopDateTime(_yesterdayDemoDate, "16:40", DEMO_SHOP_TIMEZONE),
+      title: "Voice IVR Call · Express Root Touch-Up",
+      subtitle: "With Devon Brooks · Call CA_DEMO_004",
+      status: "confirmed",
+      notes: "Confirmed formula 4N root blend over phone IVR.",
+    },
+  ],
+};
+
+const JORDAN_PROFILE: CustomerProfile = {
+  email: "jordan.patel@example.com",
+  phone: "+15550191008",
+  name: "Jordan Patel",
+  preferred_stylist: "Sofia Chen",
+  last_service: "Keratin Smoothing",
+  last_stylist: "Sofia Chen",
+  average_spend_cents: 17250,
+  total_bookings: 2,
+  total_spend_cents: 34500,
+  last_booking_at: toUtcIsoFromShopDateTime(_yesterdayDemoDate, "15:00", DEMO_SHOP_TIMEZONE),
+  timeline: [
+    {
+      id: "demo-tl-jordan-1",
+      channel: "voice_ivr",
+      timestamp_utc: toUtcIsoFromShopDateTime(_todayDemoDate, "09:50", DEMO_SHOP_TIMEZONE),
+      title: "Voice IVR Call · Keratin Smoothing",
+      subtitle: "With Sofia Chen · Call CA_DEMO_005",
+      status: "follow_up",
+      notes: "Asked about weekend availability with Sofia for touch-up.",
+    },
+    {
+      id: "demo-tl-jordan-2",
+      channel: "web_chat",
+      timestamp_utc: toUtcIsoFromShopDateTime(_yesterdayDemoDate, "15:00", DEMO_SHOP_TIMEZONE),
+      title: "Blowout & Style · CONFIRMED",
+      subtitle: "With Sofia Chen ($65.00)",
+      status: "CONFIRMED",
+      notes: "Soft volume round-brush finish",
+    },
+  ],
+};
+
+const LIAM_PROFILE: CustomerProfile = {
+  email: "liam.carter@example.com",
+  phone: "+15550191002",
+  name: "Liam Carter",
+  preferred_stylist: "Marcus Vance",
+  last_service: "Signature Haircut",
+  last_stylist: "Marcus Vance",
+  average_spend_cents: 8500,
+  total_bookings: 3,
+  total_spend_cents: 25500,
+  last_booking_at: toUtcIsoFromShopDateTime(_todayDemoDate, "11:30", DEMO_SHOP_TIMEZONE),
+  timeline: [
+    {
+      id: "demo-tl-liam-1",
+      channel: "web_chat",
+      timestamp_utc: toUtcIsoFromShopDateTime(_todayDemoDate, "11:30", DEMO_SHOP_TIMEZONE),
+      title: "Signature Haircut · CONFIRMED",
+      subtitle: "With Marcus Vance ($85.00)",
+      status: "CONFIRMED",
+      notes: "Textured scissor trim, clean taper neckline",
+    },
+    {
+      id: "demo-tl-liam-2",
+      channel: "voice_ivr",
+      timestamp_utc: toUtcIsoFromShopDateTime(_todayDemoDate, "09:42", DEMO_SHOP_TIMEZONE),
+      title: "Voice IVR Call · Signature Haircut",
+      subtitle: "With Marcus Vance · Call CA_DEMO_002",
+      status: "confirmed",
+      notes: "Prefers scissor cut around the crown with light taper.",
+    },
+  ],
+};
+
+export const DEMO_CUSTOMERS: Record<string, CustomerProfile> = {
+  "maya.lin@example.com": MAYA_PROFILE,
+  "+15550191001": MAYA_PROFILE,
+  "chloe.bennett@example.com": CHLOE_PROFILE,
+  "+15550191005": CHLOE_PROFILE,
+  "jordan.patel@example.com": JORDAN_PROFILE,
+  "+15550191008": JORDAN_PROFILE,
+  "liam.carter@example.com": LIAM_PROFILE,
+  "+15550191002": LIAM_PROFILE,
+};
+
+export function buildDemoAuditLog(): AuditLogEvent[] {
+  const today = getDateInTimeZone(DEMO_SHOP_TIMEZONE);
+  return [
+    {
+      id: "demo-aud-1",
+      timestamp_utc: toUtcIsoFromShopDateTime(today, "10:12", DEMO_SHOP_TIMEZONE),
+      actor_type: "guest_chat",
+      actor_label: "Chloe Bennett",
+      action: "BOOKING_CONFIRMED",
+      entity_type: "booking",
+      entity_id: "demo-bk-3",
+      summary: "Confirmed Express Root Touch-Up with Devon Brooks for Chloe Bennett",
+    },
+    {
+      id: "demo-aud-2",
+      timestamp_utc: toUtcIsoFromShopDateTime(today, "10:05", DEMO_SHOP_TIMEZONE),
+      actor_type: "voice_ivr",
+      actor_label: "Sofia Patel",
+      action: "VOICE_CALL_LOGGED",
+      entity_type: "call_summary",
+      entity_id: "demo-call-3",
+      summary: "Voice IVR: Keratin Smoothing with Sofia Chen (confirmed)",
+    },
+    {
+      id: "demo-aud-3",
+      timestamp_utc: toUtcIsoFromShopDateTime(today, "09:50", DEMO_SHOP_TIMEZONE),
+      actor_type: "voice_ivr",
+      actor_label: "Jordan Patel",
+      action: "VOICE_CALL_LOGGED",
+      entity_type: "call_summary",
+      entity_id: "demo-call-5",
+      summary: "Voice IVR: Keratin Smoothing with Sofia Chen (follow up)",
+    },
+    {
+      id: "demo-aud-4",
+      timestamp_utc: toUtcIsoFromShopDateTime(today, "09:42", DEMO_SHOP_TIMEZONE),
+      actor_type: "voice_ivr",
+      actor_label: "Liam Carter",
+      action: "VOICE_CALL_LOGGED",
+      entity_type: "call_summary",
+      entity_id: "demo-call-2",
+      summary: "Voice IVR: Signature Haircut with Marcus Vance (confirmed)",
+    },
+    {
+      id: "demo-aud-5",
+      timestamp_utc: toUtcIsoFromShopDateTime(today, "09:20", DEMO_SHOP_TIMEZONE),
+      actor_type: "owner",
+      actor_label: "Atelier Owner",
+      action: "BOOKING_CANCELLED",
+      entity_type: "booking",
+      entity_id: "demo-bk-90",
+      summary: "Cancelled Blowout & Style hold for guest request (rescheduled)",
+    },
+    {
+      id: "demo-aud-6",
+      timestamp_utc: toUtcIsoFromShopDateTime(today, "09:15", DEMO_SHOP_TIMEZONE),
+      actor_type: "voice_ivr",
+      actor_label: "Maya Lin",
+      action: "VOICE_CALL_LOGGED",
+      entity_type: "call_summary",
+      entity_id: "demo-call-1",
+      summary: "Voice IVR: Balayage & Gloss with Elena Rostova (confirmed)",
+    },
+    {
+      id: "demo-aud-7",
+      timestamp_utc: toUtcIsoFromShopDateTime(today, "08:30", DEMO_SHOP_TIMEZONE),
+      actor_type: "staff_pin",
+      actor_label: "Devon Brooks",
+      action: "TIME_OFF_REQUESTED",
+      entity_type: "time_off_request",
+      entity_id: "901",
+      summary: "Devon Brooks requested time off (4:00 PM–5:30 PM EST): Color inventory restock",
+    },
+  ];
+}
 
 export const DEMO_ASK_ANSWERS: { keywords: string[]; answer: string }[] = [
   {

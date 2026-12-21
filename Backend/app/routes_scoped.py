@@ -24,13 +24,14 @@ Usage:
     POST /s/demo-salon/public/booking/confirm -> Confirm booking
 """
 
+from collections import Counter
 import hmac
 import json
 import logging
 import os
 import uuid
 from datetime import datetime, time, timedelta, timezone
-from typing import Optional
+from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -92,6 +93,7 @@ from .models import (
     AppointmentStatus,
     Booking,
     BookingStatus,
+    CallSummary,
     Customer,
     CustomerBookingStats,
     CustomerServicePreference,
@@ -1315,9 +1317,7 @@ async def scoped_call_summaries(
 ):
     """Get recent call summaries for a shop."""
     await require_owner_or_manager(ctx, user_id, session)
-    
-    from .models import CallSummary
-    
+
     result = await session.execute(
         select(CallSummary)
         .where(CallSummary.shop_id == ctx.shop_id)
@@ -1762,16 +1762,240 @@ async def scoped_booking_calendar_ics(
 # Customer Profile Endpoint
 # ────────────────────────────────────────────────────────────────
 
+class CustomerTimelineItem(BaseModel):
+    """Single chronological interaction in a customer's cross-channel timeline."""
+
+    id: str
+    channel: Literal["web_chat", "voice_ivr"]
+    timestamp_utc: str
+    title: str
+    subtitle: str
+    status: str
+    notes: str | None = None
+
+
 class CustomerProfileResponse(BaseModel):
-    """Customer profile with booking history."""
+    """Customer profile with booking history and cross-channel timeline."""
+
     name: str | None
     phone: str | None
     email: str | None
     total_bookings: int
     bookings: list[dict]
+    preferred_stylist: str | None = None
+    last_service: str | None = None
+    last_stylist: str | None = None
+    average_spend_cents: int = 0
+    total_spend_cents: int = 0
+    last_booking_at: str | None = None
+    timeline: list[CustomerTimelineItem] = Field(default_factory=list)
 
 
-@router.get("/owner/customer-profile")
+class AuditLogEvent(BaseModel):
+    """Normalized operational audit entry derived from tenant records."""
+
+    id: str
+    timestamp_utc: str
+    actor_type: Literal["guest_chat", "voice_ivr", "staff_pin", "owner"]
+    actor_label: str
+    action: Literal[
+        "BOOKING_CONFIRMED",
+        "BOOKING_CANCELLED",
+        "BOOKING_HOLD",
+        "VOICE_CALL_LOGGED",
+        "TIME_OFF_REQUESTED",
+        "TIME_OFF_APPROVED",
+        "TIME_OFF_DENIED",
+    ]
+    entity_type: str
+    entity_id: str
+    summary: str
+
+
+class AuditLogResponse(BaseModel):
+    """Shop-scoped owner activity and audit feed."""
+
+    shop_slug: str
+    timezone: str
+    count: int
+    events: list[AuditLogEvent]
+
+
+def _normalize_utc_dt(value: datetime | None) -> datetime:
+    if value is None:
+        return datetime.now(timezone.utc)
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _format_utc_iso(value: datetime | None) -> str:
+    return _normalize_utc_dt(value).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@router.get("/owner/audit-log", response_model=AuditLogResponse)
+async def scoped_owner_audit_log(
+    limit: int = Query(default=50, description="Maximum events to return (clamped to 1..100)"),
+    ctx: ShopContext = Depends(get_shop_context_from_slug),
+    session: AsyncSession = Depends(get_session),
+    user_id: str = Depends(get_current_user_id),
+):
+    """Aggregate recent shop activity across bookings, voice calls, and time-off requests."""
+    await require_owner_or_manager(ctx, user_id, session)
+    clamped_limit = max(1, min(limit, 100))
+
+    collected: list[tuple[datetime, AuditLogEvent]] = []
+
+    bookings_res = await session.execute(
+        select(Booking, Service, Stylist)
+        .join(Service, and_(Service.id == Booking.service_id, Service.shop_id == ctx.shop_id))
+        .join(Stylist, and_(Stylist.id == Booking.stylist_id, Stylist.shop_id == ctx.shop_id))
+        .where(Booking.shop_id == ctx.shop_id)
+        .order_by(Booking.updated_at.desc(), Booking.created_at.desc())
+        .limit(clamped_limit)
+    )
+    for booking, service, stylist in bookings_res.all():
+        if booking.status == BookingStatus.CONFIRMED:
+            action: Literal[
+                "BOOKING_CONFIRMED",
+                "BOOKING_CANCELLED",
+                "BOOKING_HOLD",
+            ] = "BOOKING_CONFIRMED"
+            actor_type: Literal["guest_chat", "owner"] = "guest_chat"
+            raw_ts = booking.updated_at or booking.created_at or booking.start_at_utc
+            verb = "Confirmed"
+        elif booking.status == BookingStatus.CANCELLED:
+            action = "BOOKING_CANCELLED"
+            actor_type = "owner"
+            raw_ts = booking.updated_at or booking.created_at or booking.start_at_utc
+            verb = "Cancelled"
+        elif booking.status == BookingStatus.HOLD:
+            action = "BOOKING_HOLD"
+            actor_type = "guest_chat"
+            raw_ts = booking.created_at or booking.start_at_utc
+            verb = "Held slot for"
+        else:
+            continue
+
+        ts = _normalize_utc_dt(raw_ts)
+        customer_label = (
+            booking.customer_name
+            or booking.customer_email
+            or booking.customer_phone
+            or "Guest"
+        )
+        collected.append(
+            (
+                ts,
+                AuditLogEvent(
+                    id=f"booking-{booking.id}-{action.lower()}",
+                    timestamp_utc=_format_utc_iso(ts),
+                    actor_type=actor_type,
+                    actor_label=customer_label,
+                    action=action,
+                    entity_type="booking",
+                    entity_id=str(booking.id),
+                    summary=f"{verb} {service.name} with {stylist.name} for {customer_label}",
+                ),
+            )
+        )
+
+    calls_res = await session.execute(
+        select(CallSummary)
+        .where(CallSummary.shop_id == ctx.shop_id)
+        .order_by(CallSummary.created_at.desc())
+        .limit(clamped_limit)
+    )
+    for call in calls_res.scalars().all():
+        ts = _normalize_utc_dt(call.created_at)
+        caller_label = call.customer_name or call.customer_phone or "Caller"
+        status_val = (
+            call.booking_status.value
+            if hasattr(call.booking_status, "value")
+            else str(call.booking_status)
+        )
+        detail = f"{call.service}" if call.service else "Voice inquiry"
+        if call.stylist:
+            detail = f"{detail} with {call.stylist}"
+        collected.append(
+            (
+                ts,
+                AuditLogEvent(
+                    id=f"call-{call.id}",
+                    timestamp_utc=_format_utc_iso(ts),
+                    actor_type="voice_ivr",
+                    actor_label=caller_label,
+                    action="VOICE_CALL_LOGGED",
+                    entity_type="call_summary",
+                    entity_id=str(call.id),
+                    summary=f"Voice IVR: {detail} ({status_val.replace('_', ' ')})",
+                ),
+            )
+        )
+
+    timeoff_res = await session.execute(
+        select(TimeOffRequest, Stylist)
+        .join(Stylist, and_(Stylist.id == TimeOffRequest.stylist_id, Stylist.shop_id == ctx.shop_id))
+        .where(Stylist.shop_id == ctx.shop_id)
+        .order_by(TimeOffRequest.created_at.desc())
+        .limit(clamped_limit)
+    )
+    for req, stylist in timeoff_res.all():
+        req_ts = _normalize_utc_dt(req.created_at)
+        window_label = _normalize_utc_dt(req.start_at_utc).strftime("%b %d")
+        collected.append(
+            (
+                req_ts,
+                AuditLogEvent(
+                    id=f"timeoff-req-{req.id}",
+                    timestamp_utc=_format_utc_iso(req_ts),
+                    actor_type="staff_pin",
+                    actor_label=stylist.name,
+                    action="TIME_OFF_REQUESTED",
+                    entity_type="time_off_request",
+                    entity_id=str(req.id),
+                    summary=(
+                        f"{stylist.name} requested time off on {window_label}: "
+                        f"{req.reason or 'Personal'}"
+                    ),
+                ),
+            )
+        )
+        if req.status in (TimeOffRequestStatus.APPROVED, TimeOffRequestStatus.REJECTED):
+            decision_ts = _normalize_utc_dt(req.reviewed_at_utc or req.created_at)
+            decision_action: Literal["TIME_OFF_APPROVED", "TIME_OFF_DENIED"] = (
+                "TIME_OFF_APPROVED"
+                if req.status == TimeOffRequestStatus.APPROVED
+                else "TIME_OFF_DENIED"
+            )
+            verb = "Approved" if decision_action == "TIME_OFF_APPROVED" else "Denied"
+            collected.append(
+                (
+                    decision_ts,
+                    AuditLogEvent(
+                        id=f"timeoff-dec-{req.id}",
+                        timestamp_utc=_format_utc_iso(decision_ts),
+                        actor_type="owner",
+                        actor_label=req.reviewer or "Owner",
+                        action=decision_action,
+                        entity_type="time_off_request",
+                        entity_id=str(req.id),
+                        summary=f"{verb} time-off request for {stylist.name} ({window_label})",
+                    ),
+                )
+            )
+
+    collected.sort(key=lambda item: item[0], reverse=True)
+    events = [event for _, event in collected[:clamped_limit]]
+    return AuditLogResponse(
+        shop_slug=ctx.shop_slug or "",
+        timezone=ctx.timezone,
+        count=len(events),
+        events=events,
+    )
+
+
+@router.get("/owner/customer-profile", response_model=CustomerProfileResponse)
 async def scoped_customer_profile(
     phone: str | None = None,
     email: str | None = None,
@@ -1779,45 +2003,198 @@ async def scoped_customer_profile(
     session: AsyncSession = Depends(get_session),
     user_id: str = Depends(get_current_user_id),
 ):
-    """Look up a customer profile by phone or email."""
+    """Look up a customer profile by phone or email with unified cross-channel history."""
     await require_owner_or_manager(ctx, user_id, session)
-    
-    if not phone and not email:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Phone or email required")
-    
-    query = select(Booking).where(Booking.shop_id == ctx.shop_id)
-    if phone:
-        query = query.where(Booking.customer_phone == phone)
-    elif email:
-        query = query.where(Booking.customer_email == email.lower())
-    
-    query = query.order_by(Booking.start_at_utc.desc()).limit(20)
-    result = await session.execute(query)
-    bookings = result.scalars().all()
-    
-    if not bookings:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
-    
-    customer_name = bookings[0].customer_name if bookings else None
-    customer_phone = bookings[0].customer_phone if bookings else phone
-    customer_email = bookings[0].customer_email if bookings else email
-    
-    booking_history = []
-    for b in bookings:
-        booking_history.append({
-            "id": str(b.id),
-            "date": b.start_at_utc.strftime("%Y-%m-%d") if b.start_at_utc else None,
-            "service_id": b.service_id,
-            "stylist_id": b.stylist_id,
-            "status": b.status.value if b.status else "unknown",
-        })
-    
+
+    raw_phone = (phone or "").strip() or None
+    raw_email = (email or "").strip() or None
+    if not raw_phone and not raw_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Phone or email required",
+        )
+
+    normalized_phone = normalize_phone(raw_phone) if raw_phone else None
+    normalized_email = normalize_email(raw_email) if raw_email else None
+
+    booking_stmt = (
+        select(Booking, Service, Stylist)
+        .join(Service, and_(Service.id == Booking.service_id, Service.shop_id == ctx.shop_id))
+        .join(Stylist, and_(Stylist.id == Booking.stylist_id, Stylist.shop_id == ctx.shop_id))
+        .where(Booking.shop_id == ctx.shop_id)
+    )
+    if normalized_phone or raw_phone:
+        phone_filters = []
+        if normalized_phone:
+            phone_filters.append(Booking.customer_phone == normalized_phone)
+        if raw_phone:
+            phone_filters.append(Booking.customer_phone == raw_phone)
+        booking_stmt = booking_stmt.where(or_(*phone_filters))
+    elif normalized_email:
+        booking_stmt = booking_stmt.where(func.lower(Booking.customer_email) == normalized_email)
+
+    booking_stmt = booking_stmt.order_by(Booking.start_at_utc.desc()).limit(30)
+    booking_res = await session.execute(booking_stmt)
+    booking_rows = booking_res.all()
+
+    phone_candidates = {
+        p
+        for p in [
+            normalized_phone,
+            raw_phone,
+            *(b.customer_phone for b, _, _ in booking_rows),
+        ]
+        if p
+    }
+    name_candidates = {
+        b.customer_name.strip().lower()
+        for b, _, _ in booking_rows
+        if b.customer_name and b.customer_name.strip()
+    }
+
+    call_rows: list[CallSummary] = []
+    call_filters = []
+    if phone_candidates:
+        call_filters.append(CallSummary.customer_phone.in_(sorted(phone_candidates)))
+    if name_candidates:
+        call_filters.append(func.lower(CallSummary.customer_name).in_(sorted(name_candidates)))
+
+    if call_filters:
+        call_res = await session.execute(
+            select(CallSummary)
+            .where(CallSummary.shop_id == ctx.shop_id, or_(*call_filters))
+            .order_by(CallSummary.created_at.desc())
+            .limit(20)
+        )
+        call_rows = list(call_res.scalars().all())
+
+    if not booking_rows and not call_rows:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found",
+        )
+
+    customer_name = next(
+        (b.customer_name for b, _, _ in booking_rows if b.customer_name),
+        None,
+    ) or next((c.customer_name for c in call_rows if c.customer_name), None)
+    customer_phone = next(
+        (b.customer_phone for b, _, _ in booking_rows if b.customer_phone),
+        None,
+    ) or next((c.customer_phone for c in call_rows if c.customer_phone), raw_phone)
+    customer_email = next(
+        (b.customer_email for b, _, _ in booking_rows if b.customer_email),
+        raw_email,
+    )
+
+    booking_history: list[dict] = []
+    spend_values: list[int] = []
+    stylist_counter: Counter[str] = Counter()
+    timeline_entries: list[tuple[datetime, CustomerTimelineItem]] = []
+
+    for b, svc, sty in booking_rows:
+        price_cents = max(int(svc.price_cents or 0) - int(b.discount_cents or 0), 0)
+        status_str = b.status.value if b.status else "unknown"
+        if b.status in (
+            BookingStatus.CONFIRMED,
+            BookingStatus.HOLD,
+        ):
+            spend_values.append(price_cents)
+            if sty.name:
+                stylist_counter[sty.name] += 1
+
+        booking_history.append(
+            {
+                "id": str(b.id),
+                "date": b.start_at_utc.strftime("%Y-%m-%d") if b.start_at_utc else None,
+                "service_id": b.service_id,
+                "stylist_id": b.stylist_id,
+                "status": status_str,
+            }
+        )
+
+        event_dt = _normalize_utc_dt(b.start_at_utc or b.created_at)
+        timeline_entries.append(
+            (
+                event_dt,
+                CustomerTimelineItem(
+                    id=f"booking-{b.id}",
+                    channel="web_chat",
+                    timestamp_utc=_format_utc_iso(event_dt),
+                    title=f"{svc.name} · {status_str}",
+                    subtitle=f"With {sty.name} (${price_cents / 100:.2f})",
+                    status=status_str,
+                    notes=b.preferred_style_text,
+                ),
+            )
+        )
+
+    for c in call_rows:
+        call_dt = _normalize_utc_dt(c.created_at)
+        call_status = (
+            c.booking_status.value
+            if hasattr(c.booking_status, "value")
+            else str(c.booking_status)
+        )
+        timeline_entries.append(
+            (
+                call_dt,
+                CustomerTimelineItem(
+                    id=f"call-{c.id}",
+                    channel="voice_ivr",
+                    timestamp_utc=_format_utc_iso(call_dt),
+                    title=f"Voice IVR Call · {c.service or 'Consultation'}",
+                    subtitle=(
+                        f"{'With ' + c.stylist if c.stylist else 'Phone inquiry'} · "
+                        f"Call {c.call_sid}"
+                    ),
+                    status=call_status,
+                    notes=c.key_notes,
+                ),
+            )
+        )
+
+    timeline_entries.sort(key=lambda item: item[0], reverse=True)
+    preferred_stylist = (
+        stylist_counter.most_common(1)[0][0]
+        if stylist_counter
+        else (
+            booking_rows[0][2].name
+            if booking_rows
+            else next((c.stylist for c in call_rows if c.stylist), None)
+        )
+    )
+    last_service = (
+        booking_rows[0][1].name
+        if booking_rows
+        else next((c.service for c in call_rows if c.service), None)
+    )
+    last_stylist = (
+        booking_rows[0][2].name
+        if booking_rows
+        else next((c.stylist for c in call_rows if c.stylist), None)
+    )
+    total_spend_cents = sum(spend_values)
+    average_spend_cents = int(total_spend_cents // len(spend_values)) if spend_values else 0
+    last_booking_at = (
+        _format_utc_iso(booking_rows[0][0].start_at_utc)
+        if booking_rows and booking_rows[0][0].start_at_utc
+        else None
+    )
+
     return CustomerProfileResponse(
         name=customer_name,
         phone=customer_phone,
         email=customer_email,
-        total_bookings=len(bookings),
+        total_bookings=len(booking_rows),
         bookings=booking_history,
+        preferred_stylist=preferred_stylist,
+        last_service=last_service,
+        last_stylist=last_stylist,
+        average_spend_cents=average_spend_cents,
+        total_spend_cents=total_spend_cents,
+        last_booking_at=last_booking_at,
+        timeline=[item for _, item in timeline_entries],
     )
 
 

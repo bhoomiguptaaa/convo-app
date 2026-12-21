@@ -20,6 +20,7 @@ interface OwnerWorkspaceShellProps {
     promos?: number;
     calls?: number;
     pendingTimeOff?: number;
+    auditEvents?: number;
   };
   cabHref: string;
   employeeHref: string;

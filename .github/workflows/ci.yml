@@ -69,6 +69,7 @@ jobs:
             tests/test_public_booking_api_key.py \
             tests/test_rag_smoke.py \
             tests/test_sde_batch1.py \
+            tests/test_sde_batch2.py \
             tests/test_tenant_isolation.py::TestShopContext \
             tests/test_tenant_isolation.py::TestQueryScoping
 

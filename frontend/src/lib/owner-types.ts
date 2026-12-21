@@ -93,6 +93,16 @@ export type OwnerChatResponse = {
   } | null;
 };
 
+export type CustomerTimelineEvent = {
+  id: string;
+  channel: "web_chat" | "voice_ivr";
+  timestamp_utc: string;
+  title: string;
+  subtitle: string;
+  status: string;
+  notes?: string | null;
+};
+
 export type CustomerProfile = {
   email: string | null;
   phone?: string | null;
@@ -104,6 +114,29 @@ export type CustomerProfile = {
   total_bookings: number;
   total_spend_cents: number;
   last_booking_at: string | null;
+  timeline?: CustomerTimelineEvent[];
+};
+
+export type AuditLogActorType = "guest_chat" | "voice_ivr" | "staff_pin" | "owner";
+
+export type AuditLogAction =
+  | "BOOKING_CONFIRMED"
+  | "BOOKING_CANCELLED"
+  | "BOOKING_HOLD"
+  | "VOICE_CALL_LOGGED"
+  | "TIME_OFF_REQUESTED"
+  | "TIME_OFF_APPROVED"
+  | "TIME_OFF_DENIED";
+
+export type AuditLogEvent = {
+  id: string;
+  timestamp_utc: string;
+  actor_type: AuditLogActorType;
+  actor_label: string;
+  action: AuditLogAction;
+  entity_type: string;
+  entity_id: string;
+  summary: string;
 };
 
 export type CallSummary = {

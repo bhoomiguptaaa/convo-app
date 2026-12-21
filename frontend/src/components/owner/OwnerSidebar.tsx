@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import {
+  Activity,
   BarChart3,
   Calendar,
   Car,
@@ -28,7 +29,8 @@ export type OwnerNavSection =
   | "stylists"
   | "promos"
   | "calls"
-  | "customers";
+  | "customers"
+  | "audit";
 
 interface OwnerSidebarProps {
   shopName: string;
@@ -42,6 +44,7 @@ interface OwnerSidebarProps {
     promos?: number;
     calls?: number;
     pendingTimeOff?: number;
+    auditEvents?: number;
   };
   cabHref: string;
   employeeHref: string;
@@ -72,6 +75,12 @@ const NAV_ITEMS: Array<{
     label: "Customers & Time Off",
     icon: UserSearch,
     countKey: "pendingTimeOff",
+  },
+  {
+    id: "audit",
+    label: "Audit Log",
+    icon: Activity,
+    countKey: "auditEvents",
   },
 ];
 

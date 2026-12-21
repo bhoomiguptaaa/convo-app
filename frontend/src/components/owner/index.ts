@@ -6,6 +6,7 @@ export { ScheduleGrid } from "./ScheduleGrid";
 export { PinManagementModal, PinStatusButton } from "./PinManagementModal";
 export { CustomerLookupCard } from "./CustomerLookupCard";
 export { CallSummariesSection } from "./CallSummariesSection";
+export { AuditLogPanel } from "./AuditLogPanel";
 export { TimeOffApprovalCard } from "./TimeOffApprovalCard";
 export { ServiceBookingsModal, ServiceBookingBadge } from "./ServiceBookingsModal";
 

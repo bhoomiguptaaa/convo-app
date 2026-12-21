@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   AnalyticsDashboard,
+  AuditLogPanel,
   CallSummariesSection,
   CustomerLookupCard,
   OwnerWorkspaceShell,
@@ -44,6 +45,7 @@ import {
 import { formatMoney } from "@/lib/owner-utils";
 import { addDaysToDateString } from "@/lib/timezone";
 import {
+  buildDemoAuditLog,
   buildDemoCallSummaries,
   buildDemoSchedule,
   buildDemoServiceBookings,
@@ -52,6 +54,7 @@ import {
   DEMO_ANALYTICS_30D,
   DEMO_ANALYTICS_7D,
   DEMO_ASK_ANSWERS,
+  DEMO_CUSTOMER_PRESETS,
   DEMO_CUSTOMERS,
   DEMO_PIN_STATUSES,
   DEMO_PROMOS,
@@ -88,6 +91,7 @@ export default function DemoOwnerDashboardPage() {
 
   // Time Off Requests
   const timeOffRequests = useMemo(() => buildDemoTimeOffRequests(), []);
+  const auditEvents = useMemo(() => buildDemoAuditLog(), []);
 
   // Services Modal
   const [modalServiceId, setModalServiceId] = useState<number | null>(null);
@@ -279,23 +283,23 @@ export default function DemoOwnerDashboardPage() {
     }, 180);
   };
 
-  const handleCustomerSearch = () => {
-    const key = lookupIdentity.trim().toLowerCase();
-    if (!key) {
+  const handleCustomerSearch = (overrideIdentity?: string) => {
+    const query = (overrideIdentity ?? lookupIdentity).trim().toLowerCase();
+    if (!query) {
       setLookupError(
-        "Enter maya.lin@example.com or liam.carter@example.com to preview."
+        "Select a preset or enter maya.lin@example.com, chloe.bennett@example.com, or +15550191008."
       );
       setLookupProfile(null);
       return;
     }
-    const found = DEMO_CUSTOMERS[key];
+    const found = DEMO_CUSTOMERS[query];
     if (found) {
       setLookupProfile(found);
       setLookupError(null);
     } else {
       setLookupProfile(null);
       setLookupError(
-        "Demo profiles available: maya.lin@example.com, liam.carter@example.com"
+        "Demo profiles available: maya.lin@example.com, chloe.bennett@example.com, +15550191008, liam.carter@example.com"
       );
     }
   };
@@ -425,6 +429,7 @@ export default function DemoOwnerDashboardPage() {
           promos: DEMO_PROMOS.length,
           calls: callSummaries.length,
           pendingTimeOff: timeOffRequests.length,
+          auditEvents: auditEvents.length,
         }}
         cabHref="/s/atelier-studio/cab"
         employeeHref="/employee/atelier-studio"
@@ -733,6 +738,8 @@ export default function DemoOwnerDashboardPage() {
                 loading={false}
                 error={lookupError}
                 profile={lookupProfile}
+                shopTimezone={DEMO_SHOP_TIMEZONE}
+                quickLookupPresets={DEMO_CUSTOMER_PRESETS}
                 onIdentityChange={setLookupIdentity}
                 onSearch={handleCustomerSearch}
               />
@@ -790,6 +797,18 @@ export default function DemoOwnerDashboardPage() {
               </div>
             </Card>
           </div>
+        )}
+
+        {activeSection === "audit" && (
+          <AuditLogPanel
+            events={auditEvents}
+            shopTimezone={DEMO_SHOP_TIMEZONE}
+            onRefresh={() =>
+              showReadOnlyToast(
+                "Sample audit trail matches current Atelier Hair Studio demo activity."
+              )
+            }
+          />
         )}
       </OwnerWorkspaceShell>
 

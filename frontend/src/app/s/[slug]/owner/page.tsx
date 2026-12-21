@@ -36,6 +36,7 @@ import {
 } from "@/lib/api";
 import {
   useOwnerAnalytics,
+  useOwnerAuditLog,
   useOwnerCallSummaries,
   useOwnerCustomerLookup,
   useOwnerPinManagement,
@@ -47,6 +48,7 @@ import {
 } from "@/hooks";
 import {
   AnalyticsDashboard,
+  AuditLogPanel,
   CallSummariesSection,
   CustomerLookupCard,
   OwnerWorkspaceShell,
@@ -217,6 +219,9 @@ export default function ShopOwnerDashboard() {
     shouldLoadSalonData ? slug : undefined,
     shop?.timezone
   );
+  const auditLog = useOwnerAuditLog(
+    shouldLoadSalonData ? slug : undefined
+  );
 
   const quickActions = useMemo(
     () => [
@@ -307,6 +312,7 @@ export default function ShopOwnerDashboard() {
   const { fetchPendingRequests } = timeOffRequests;
   const { fetchBookingCounts } = serviceBookings;
   const { fetchAllPinStatuses } = pinManagement;
+  const { fetchAuditLog } = auditLog;
 
   useEffect(() => {
     if (shop) {
@@ -321,6 +327,7 @@ export default function ShopOwnerDashboard() {
       fetchCallSummaries();
       fetchPendingRequests();
       fetchBookingCounts();
+      fetchAuditLog();
     }
   }, [
     shop,
@@ -330,6 +337,7 @@ export default function ShopOwnerDashboard() {
     fetchCallSummaries,
     fetchPendingRequests,
     fetchBookingCounts,
+    fetchAuditLog,
   ]);
 
   // Fetch initial 7d analytics & today's schedule once per shop + Clerk session
@@ -863,6 +871,9 @@ export default function ShopOwnerDashboard() {
     ) {
       schedule.fetchSchedule();
     }
+    if (section === "audit" && auditLog.events.length === 0 && !auditLog.loading) {
+      auditLog.fetchAuditLog();
+    }
   };
 
   const authErrorBanner = authError ? (
@@ -946,6 +957,7 @@ export default function ShopOwnerDashboard() {
           promos: promos.promos.length,
           calls: callSummaries.summaries.length,
           pendingTimeOff: timeOffRequests.requests.length,
+          auditEvents: auditLog.events.length,
         }}
         cabHref={`/s/${slug}/owner/cab`}
         employeeHref={`/employee/${slug}`}
@@ -1713,6 +1725,7 @@ export default function ShopOwnerDashboard() {
                 loading={customerLookup.loading}
                 error={customerLookup.error}
                 profile={customerLookup.profile}
+                shopTimezone={shop?.timezone}
                 onIdentityChange={customerLookup.setIdentity}
                 onSearch={customerLookup.lookupCustomer}
               />
@@ -1776,6 +1789,16 @@ export default function ShopOwnerDashboard() {
               </div>
             </Card>
           </div>
+        )}
+
+        {activeSection === "audit" && (
+          <AuditLogPanel
+            events={auditLog.events}
+            loading={auditLog.loading}
+            error={auditLog.error}
+            shopTimezone={shop?.timezone}
+            onRefresh={() => auditLog.fetchAuditLog()}
+          />
         )}
       </OwnerWorkspaceShell>
 

@@ -10,3 +10,4 @@ export { useOwnerCallSummaries } from "./useOwnerCallSummaries";
 export { useOwnerTimeOffRequests } from "./useOwnerTimeOffRequests";
 export { useOwnerServiceBookings } from "./useOwnerServiceBookings";
 export { useOwnerStylistTimeOff } from "./useOwnerStylistTimeOff";
+export { useOwnerAuditLog } from "./useOwnerAuditLog";
