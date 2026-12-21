@@ -1,8 +1,6 @@
-"use client";
-
 import React from "react";
 
-type BadgeVariant = "neon" | "success" | "warning" | "destructive" | "secondary" | "outline";
+export type BadgeVariant = "accent" | "neutral" | "success" | "warning" | "danger";
 
 interface BadgeProps {
   variant?: BadgeVariant;
@@ -10,25 +8,22 @@ interface BadgeProps {
   className?: string;
 }
 
-const variantClasses: Record<BadgeVariant, string> = {
-  neon: "badge-neon",
-  success: "badge-success",
-  warning: "badge-warning",
-  destructive: "badge-destructive",
-  secondary: "bg-secondary/50 text-muted-foreground border border-border",
-  outline: "bg-transparent border border-border text-muted-foreground",
+const VARIANT_CLASSES: Record<BadgeVariant, string> = {
+  accent: "bg-indigo-500/15 text-indigo-300 border border-indigo-500/30",
+  neutral: "bg-[#182034] text-slate-300 border border-slate-700/80",
+  success: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30",
+  warning: "bg-amber-500/15 text-amber-300 border border-amber-500/30",
+  danger: "bg-rose-500/15 text-rose-300 border border-rose-500/30",
 };
 
-export function Badge({ variant = "secondary", children, className = "" }: BadgeProps) {
+export function Badge({
+  variant = "neutral",
+  children,
+  className = "",
+}: BadgeProps) {
   return (
     <span
-      className={`
-        inline-flex items-center gap-1
-        px-2.5 py-1 text-xs font-medium
-        rounded-full
-        ${variantClasses[variant]}
-        ${className}
-      `}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full ${VARIANT_CLASSES[variant]} ${className}`.trim()}
     >
       {children}
     </span>

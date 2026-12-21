@@ -33,7 +33,6 @@ export function Modal({
     <AnimatePresence>
       {isOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-          {/* Overlay */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -43,49 +42,41 @@ export function Modal({
             onClick={onClose}
           />
 
-          {/* Modal Content */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            transition={{ duration: 0.3, ease: [0.25, 0.1, 0.25, 1] }}
-            className={`
-              relative w-full ${sizeClasses[size]}
-              glass-strong rounded-2xl
-              max-h-[90vh] overflow-hidden
-              flex flex-col
-            `}
+            exit={{ opacity: 0, scale: 0.96, y: 12 }}
+            transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
+            className={`relative w-full ${sizeClasses[size]} bg-[#111726] border border-slate-800/90 rounded-2xl shadow-2xl max-h-[90vh] overflow-hidden flex flex-col`}
           >
-            {/* Header */}
             {(title || description) && (
               <div className="p-6 pb-0">
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-4">
                   <div>
                     {title && (
-                      <h2 className="text-xl font-semibold text-foreground">
+                      <h2 className="text-lg font-semibold text-slate-50">
                         {title}
                       </h2>
                     )}
                     {description && (
-                      <p className="text-sm text-muted-foreground mt-1">
+                      <p className="text-sm text-slate-300 mt-1">
                         {description}
                       </p>
                     )}
                   </div>
                   <button
+                    type="button"
+                    aria-label="Close dialog"
                     onClick={onClose}
-                    className="p-2 rounded-xl hover:bg-white/5 text-muted-foreground hover:text-foreground transition-colors"
+                    className="p-2 rounded-xl hover:bg-[#182034] text-slate-400 hover:text-slate-50 transition-colors"
                   >
-                    <X className="w-5 h-5" />
+                    <X className="w-5 h-5" aria-hidden="true" />
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Body */}
-            <div className="p-6 overflow-y-auto flex-1">
-              {children}
-            </div>
+            <div className="p-6 overflow-y-auto flex-1">{children}</div>
           </motion.div>
         </div>
       )}

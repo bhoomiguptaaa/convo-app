@@ -1,11 +1,34 @@
-// UI Components
-export { Button } from "./button";
-export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "./card";
-export { Badge } from "./badge";
+export {
+  Button,
+  LinkButton,
+  getButtonClassName,
+  type ButtonProps,
+  type LinkButtonProps,
+  type ButtonVariant,
+  type ButtonSize,
+} from "./button";
+export {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  CardFooter,
+} from "./card";
+export { Badge, type BadgeVariant } from "./badge";
 export { Input, Textarea } from "./input";
 export { Modal } from "./modal";
+export {
+  SegmentedControl,
+  type SegmentedOption,
+} from "./SegmentedControl";
+export { KpiCard } from "./KpiCard";
+export {
+  PortalHeader,
+  ConvoBrandMark,
+  type PortalNavLink,
+} from "./PortalHeader";
 
-// Animation Components
 export {
   AnimatedSection,
   StaggeredContainer,
@@ -17,13 +40,8 @@ export {
   PulseGlow,
 } from "./animations";
 
-// Background Effects
 export {
   BackgroundEffects,
-  FloatingBlobs,
   GridBackground,
-  NoiseOverlay,
-  GradientOrb,
-  GlowingLine,
-  NeonCircle,
+  AmbientIndigoGlow,
 } from "./background";

@@ -1,67 +1,109 @@
-"use client";
-
 import React from "react";
-import { motion, HTMLMotionProps } from "framer-motion";
+import Link, { type LinkProps } from "next/link";
 
-type ButtonVariant = "neon" | "glass" | "ghost" | "destructive" | "success";
-type ButtonSize = "sm" | "default" | "lg" | "xl" | "icon";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonSize = "sm" | "md" | "lg";
 
-interface ButtonProps extends Omit<HTMLMotionProps<"button">, "ref"> {
+const VARIANT_CLASSES: Record<ButtonVariant, string> = {
+  primary:
+    "bg-indigo-500 text-white hover:bg-indigo-400 active:bg-indigo-600 border border-indigo-400/25 shadow-sm shadow-indigo-500/25",
+  secondary:
+    "bg-[#182034] text-slate-100 border border-slate-700/90 hover:bg-[#1e2840] hover:border-slate-600",
+  ghost:
+    "bg-transparent text-slate-300 border border-transparent hover:bg-[#182034]/80 hover:text-slate-50",
+  danger:
+    "bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25 hover:border-rose-400/40",
+};
+
+const SIZE_CLASSES: Record<ButtonSize, string> = {
+  sm: "h-8 px-3 text-xs rounded-lg gap-1.5",
+  md: "h-10 px-4 text-sm rounded-xl gap-2",
+  lg: "h-11 px-5 text-sm rounded-xl gap-2",
+};
+
+const BASE_CLASSES =
+  "inline-flex items-center justify-center font-medium transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090d16]";
+
+export function getButtonClassName(
+  variant: ButtonVariant = "secondary",
+  size: ButtonSize = "md",
+  className = ""
+): string {
+  return `${BASE_CLASSES} ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim();
+}
+
+export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   loading?: boolean;
+  asChild?: boolean;
   children: React.ReactNode;
 }
 
-const variantClasses: Record<ButtonVariant, string> = {
-  neon: "btn-neon text-white font-semibold",
-  glass: "btn-glass",
-  ghost: "btn-ghost",
-  destructive: "bg-red-500/20 border border-red-500/30 text-red-400 hover:bg-red-500/30",
-  success: "bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/30",
-};
-
-const sizeClasses: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-xs rounded-lg",
-  default: "h-10 px-4 text-sm rounded-xl",
-  lg: "h-12 px-6 text-base rounded-xl",
-  xl: "h-14 px-8 text-lg rounded-2xl",
-  icon: "h-10 w-10 rounded-xl",
-};
-
 export function Button({
-  variant = "glass",
-  size = "default",
+  variant = "secondary",
+  size = "md",
   loading = false,
+  asChild = false,
   children,
   className = "",
   disabled,
   ...props
 }: ButtonProps) {
+  const classes = getButtonClassName(variant, size, className);
+
+  if (asChild && React.isValidElement<{ className?: string }>(children)) {
+    return React.cloneElement(children, {
+      className: `${classes} ${children.props.className ?? ""}`.trim(),
+    });
+  }
+
   return (
-    <motion.button
-      whileHover={{ scale: disabled || loading ? 1 : 1.02 }}
-      whileTap={{ scale: disabled || loading ? 1 : 0.98 }}
-      className={`
-        inline-flex items-center justify-center gap-2
-        font-medium cursor-pointer
-        disabled:opacity-50 disabled:cursor-not-allowed
-        ${variantClasses[variant]}
-        ${sizeClasses[size]}
-        ${className}
-      `}
+    <button
+      type={props.type ?? "button"}
+      className={classes}
       disabled={disabled || loading}
       {...props}
     >
       {loading ? (
         <>
-          <div className="spinner w-4 h-4" />
+          <span
+            aria-hidden="true"
+            className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin"
+          />
           <span>Loading...</span>
         </>
       ) : (
         children
       )}
-    </motion.button>
+    </button>
+  );
+}
+
+export interface LinkButtonProps
+  extends Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, "href">,
+    LinkProps {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  children: React.ReactNode;
+}
+
+export function LinkButton({
+  href,
+  variant = "secondary",
+  size = "md",
+  className = "",
+  children,
+  ...props
+}: LinkButtonProps) {
+  return (
+    <Link
+      href={href}
+      className={getButtonClassName(variant, size, className)}
+      {...props}
+    >
+      {children}
+    </Link>
   );
 }
 

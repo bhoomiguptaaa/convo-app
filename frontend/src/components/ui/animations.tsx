@@ -3,20 +3,23 @@
 import React from "react";
 import { motion, Variants } from "framer-motion";
 
-// Animated Section - for scroll-triggered animations
 interface AnimatedSectionProps {
   children: React.ReactNode;
   className?: string;
   delay?: number;
 }
 
-export function AnimatedSection({ children, className = "", delay = 0 }: AnimatedSectionProps) {
+export function AnimatedSection({
+  children,
+  className = "",
+  delay = 0,
+}: AnimatedSectionProps) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 30 }}
+      initial={{ opacity: 0, y: 20 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-50px" }}
-      transition={{ duration: 0.6, delay, ease: [0.25, 0.1, 0.25, 1] }}
+      transition={{ duration: 0.45, delay, ease: [0.25, 0.1, 0.25, 1] }}
       className={className}
     >
       {children}
@@ -24,7 +27,6 @@ export function AnimatedSection({ children, className = "", delay = 0 }: Animate
   );
 }
 
-// Staggered Container - for staggered children animations
 interface StaggeredContainerProps {
   children: React.ReactNode;
   className?: string;
@@ -34,7 +36,7 @@ interface StaggeredContainerProps {
 export function StaggeredContainer({
   children,
   className = "",
-  staggerDelay = 0.1,
+  staggerDelay = 0.08,
 }: StaggeredContainerProps) {
   return (
     <motion.div
@@ -56,19 +58,18 @@ export function StaggeredContainer({
   );
 }
 
-// Staggered Item - for items inside StaggeredContainer
 interface StaggeredItemProps {
   children: React.ReactNode;
   className?: string;
 }
 
 const itemVariants: Variants = {
-  hidden: { opacity: 0, y: 20 },
+  hidden: { opacity: 0, y: 16 },
   visible: {
     opacity: 1,
     y: 0,
     transition: {
-      duration: 0.5,
+      duration: 0.4,
       ease: [0.25, 0.1, 0.25, 1],
     },
   },
@@ -82,7 +83,6 @@ export function StaggeredItem({ children, className = "" }: StaggeredItemProps) 
   );
 }
 
-// Fade In animation
 interface FadeInProps {
   children: React.ReactNode;
   className?: string;
@@ -97,10 +97,10 @@ export function FadeIn({
   direction = "up",
 }: FadeInProps) {
   const directionVariants = {
-    up: { y: 30 },
-    down: { y: -30 },
-    left: { x: 30 },
-    right: { x: -30 },
+    up: { y: 20 },
+    down: { y: -20 },
+    left: { x: 20 },
+    right: { x: -20 },
     none: {},
   };
 
@@ -108,27 +108,6 @@ export function FadeIn({
     <motion.div
       initial={{ opacity: 0, ...directionVariants[direction] }}
       whileInView={{ opacity: 1, x: 0, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ duration: 0.5, delay, ease: [0.25, 0.1, 0.25, 1] }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
-// Scale In animation
-interface ScaleInProps {
-  children: React.ReactNode;
-  className?: string;
-  delay?: number;
-}
-
-export function ScaleIn({ children, className = "", delay = 0 }: ScaleInProps) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.9 }}
-      whileInView={{ opacity: 1, scale: 1 }}
       viewport={{ once: true }}
       transition={{ duration: 0.4, delay, ease: [0.25, 0.1, 0.25, 1] }}
       className={className}
@@ -138,14 +117,37 @@ export function ScaleIn({ children, className = "", delay = 0 }: ScaleInProps) {
   );
 }
 
-// Hover Scale - for interactive elements
+interface ScaleInProps {
+  children: React.ReactNode;
+  className?: string;
+  delay?: number;
+}
+
+export function ScaleIn({ children, className = "", delay = 0 }: ScaleInProps) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.95 }}
+      whileInView={{ opacity: 1, scale: 1 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.35, delay, ease: [0.25, 0.1, 0.25, 1] }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 interface HoverScaleProps {
   children: React.ReactNode;
   className?: string;
   scale?: number;
 }
 
-export function HoverScale({ children, className = "", scale = 1.02 }: HoverScaleProps) {
+export function HoverScale({
+  children,
+  className = "",
+  scale = 1.02,
+}: HoverScaleProps) {
   return (
     <motion.div
       whileHover={{ scale }}
@@ -157,7 +159,6 @@ export function HoverScale({ children, className = "", scale = 1.02 }: HoverScal
   );
 }
 
-// Floating animation for decorative elements
 interface FloatingProps {
   children: React.ReactNode;
   className?: string;
@@ -169,18 +170,12 @@ export function Floating({
   children,
   className = "",
   duration = 6,
-  distance = 20,
+  distance = 12,
 }: FloatingProps) {
   return (
     <motion.div
-      animate={{
-        y: [0, -distance, 0],
-      }}
-      transition={{
-        duration,
-        repeat: Infinity,
-        ease: "easeInOut",
-      }}
+      animate={{ y: [0, -distance, 0] }}
+      transition={{ duration, repeat: Infinity, ease: "easeInOut" }}
       className={className}
     >
       {children}
@@ -188,7 +183,6 @@ export function Floating({
   );
 }
 
-// Pulse Glow animation
 interface PulseGlowProps {
   children: React.ReactNode;
   className?: string;
@@ -199,16 +193,12 @@ export function PulseGlow({ children, className = "" }: PulseGlowProps) {
     <motion.div
       animate={{
         boxShadow: [
-          "0 0 20px rgba(0, 212, 255, 0.3)",
-          "0 0 40px rgba(0, 212, 255, 0.5)",
-          "0 0 20px rgba(0, 212, 255, 0.3)",
+          "0 0 18px rgba(99, 102, 241, 0.2)",
+          "0 0 32px rgba(99, 102, 241, 0.35)",
+          "0 0 18px rgba(99, 102, 241, 0.2)",
         ],
       }}
-      transition={{
-        duration: 2,
-        repeat: Infinity,
-        ease: "easeInOut",
-      }}
+      transition={{ duration: 2.5, repeat: Infinity, ease: "easeInOut" }}
       className={className}
     >
       {children}

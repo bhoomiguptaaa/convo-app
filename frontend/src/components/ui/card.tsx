@@ -1,38 +1,32 @@
-"use client";
-
 import React from "react";
-import { motion, HTMLMotionProps } from "framer-motion";
 
-interface CardProps extends Omit<HTMLMotionProps<"div">, "ref"> {
-  glass?: boolean;
-  hover?: boolean;
-  gradient?: boolean;
+interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  elevated?: boolean;
+  interactive?: boolean;
   children: React.ReactNode;
 }
 
 export function Card({
-  glass = true,
-  hover = false,
-  gradient = false,
+  elevated = false,
+  interactive = false,
   children,
   className = "",
   ...props
 }: CardProps) {
-  const baseClasses = "rounded-2xl overflow-hidden";
-  const glassClasses = glass ? "glass-card" : "bg-card border border-border";
-  const hoverClasses = hover ? "hover-lift hover:shadow-neon transition-all duration-300" : "";
-  const gradientClasses = gradient ? "gradient-border" : "";
+  const surfaceClasses = elevated
+    ? "bg-[#182034] border border-slate-700/80"
+    : "bg-[#111726] border border-slate-800/90";
+  const interactiveClasses = interactive
+    ? "transition-colors duration-150 hover:border-slate-700 hover:bg-[#151d30]"
+    : "";
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: [0.25, 0.1, 0.25, 1] }}
-      className={`${baseClasses} ${glassClasses} ${hoverClasses} ${gradientClasses} ${className}`}
+    <div
+      className={`rounded-2xl ${surfaceClasses} ${interactiveClasses} ${className}`.trim()}
       {...props}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -42,22 +36,17 @@ interface CardHeaderProps {
 }
 
 export function CardHeader({ children, className = "" }: CardHeaderProps) {
-  return (
-    <div className={`p-6 pb-0 ${className}`}>
-      {children}
-    </div>
-  );
+  return <div className={`p-6 pb-0 ${className}`}>{children}</div>;
 }
 
 interface CardTitleProps {
   children: React.ReactNode;
   className?: string;
-  gradient?: boolean;
 }
 
-export function CardTitle({ children, className = "", gradient = false }: CardTitleProps) {
+export function CardTitle({ children, className = "" }: CardTitleProps) {
   return (
-    <h3 className={`text-xl font-semibold ${gradient ? "gradient-text" : "text-foreground"} ${className}`}>
+    <h3 className={`text-lg font-semibold tracking-tight text-slate-50 ${className}`}>
       {children}
     </h3>
   );
@@ -70,7 +59,7 @@ interface CardDescriptionProps {
 
 export function CardDescription({ children, className = "" }: CardDescriptionProps) {
   return (
-    <p className={`text-sm text-muted-foreground mt-1 ${className}`}>
+    <p className={`text-sm leading-relaxed text-slate-300 mt-1 ${className}`}>
       {children}
     </p>
   );
@@ -82,11 +71,7 @@ interface CardContentProps {
 }
 
 export function CardContent({ children, className = "" }: CardContentProps) {
-  return (
-    <div className={`p-6 ${className}`}>
-      {children}
-    </div>
-  );
+  return <div className={`p-6 ${className}`}>{children}</div>;
 }
 
 interface CardFooterProps {
@@ -95,11 +80,7 @@ interface CardFooterProps {
 }
 
 export function CardFooter({ children, className = "" }: CardFooterProps) {
-  return (
-    <div className={`p-6 pt-0 ${className}`}>
-      {children}
-    </div>
-  );
+  return <div className={`p-6 pt-0 ${className}`}>{children}</div>;
 }
 
 export default Card;
