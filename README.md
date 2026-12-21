@@ -81,15 +81,15 @@ Most local service businesses still answer the phone manually to take bookings�
 
 Detailed data invariants and customer scoping design live in [`docs/adr/adr_0001_customer_tenancy.md`](docs/adr/adr_0001_customer_tenancy.md) and [`docs/multitenancy_invariants.md`](docs/multitenancy_invariants.md). Five foundational choices shape the codebase:
 
-1. **Shared-Schema Multi-Tenancy + CI Static Scoping Gate vs. Per-Tenant Databases / RLS**
+1. **Shared-Schema Multi-Tenancy + CI Static Scoping Gate vs. Per-Tenant Databases / RLS:**
    Every tenant request resolves to an immutable `ShopContext` dataclass, and all tenant queries filter by `shop_id` foreign keys enforced in CI via `python3 -B scripts/check_tenant_scoping.py --strict` (`0 CRITICAL / 0 HIGH / 0 WARNING`). Keeping a shared schema keeps migrations (`000`–`017`) and connection pooling simple while preserving PostgreSQL RLS (`set_db_tenant`) as an additive defense-in-depth layer.
-2. **Database-Enforced Double-Booking Prevention vs. Application-Only Checks**
+2. **Database-Enforced Double-Booking Prevention vs. Application-Only Checks:**
    App-level `SELECT ... FOR UPDATE` stylist row locking (`booking_locking.py`) is paired with a PostgreSQL `btree_gist` partial exclusion constraint (`no_overlapping_active_bookings` on half-open `tstzrange(..., '[)')` for `HOLD`/`CONFIRMED` rows in [`017_prevent_double_booking.sql`](Backend/migrations/017_prevent_double_booking.sql)). Concurrent overlapping writes fail atomically with SQLSTATE `23P01` mapped to `409 Conflict`, proven by `5`-way `asyncio.gather` Postgres concurrency tests while permitting exact back-to-back slots and rebooking `CANCELLED`/`EXPIRED` times.
-3. **Same-Origin Next.js BFF Proxy (`/api/backend`) vs. Direct Browser-to-Render Calls**
+3. **Same-Origin Next.js BFF Proxy (`/api/backend`) vs. Direct Browser-to-Render Calls:**
    Browser traffic routes through [`frontend/src/app/api/backend/[...path]/route.ts`](frontend/src/app/api/backend/%5B...path%5D/route.ts), keeping `BACKEND_URL` server-side, accommodating Render cold starts (`55s` upstream timeout, stripped hop-by-hop/`content-encoding` headers), and avoiding cross-origin preflight friction while FastAPI still enforces explicit `ALLOWED_ORIGINS`.
-4. **Dual Auth: Clerk Core 3 RS256 JWKS Cache + Stylist PIN HS256 JWT**
+4. **Dual Auth: Clerk Core 3 RS256 JWKS Cache + Stylist PIN HS256 JWT:**
    Owner routes validate `@clerk/nextjs` v7 (Core 3) Bearer tokens in [`clerk_auth.py`](Backend/app/clerk_auth.py) against a `threading.Lock` single-flight JWKS cache (`3600s` monotonic TTL, `30s` `kid`-miss rotation cooldown) plus `shop_members` RBAC (`OWNER`/`MANAGER`). Stylists sign in per shop via salted `bcrypt`-hashed PINs ([`employee_auth.py`](Backend/app/employee_auth.py)) issuing `shop_id`-bound `HS256` tokens.
-5. **Feature-Flagged `pgvector` RAG (`ENABLE_EMBEDDINGS=false` Default) & Neon `asyncpg` Normalization**
+5. **Feature-Flagged `pgvector` RAG (`ENABLE_EMBEDDINGS=false` Default) & Neon `asyncpg` Normalization:**
    Owner Q&A ([`rag.py`](Backend/app/rag.py), [`rag_enhanced.py`](Backend/app/rag_enhanced.py), [`vector_search.py`](Backend/app/vector_search.py)) degrades cleanly to SQL-backed lookups when `ENABLE_EMBEDDINGS=false`, keeping CI deterministic with zero external vector-store lock-in. Meanwhile, `prepare_async_database_url()` in [`Backend/app/core/db.py`](Backend/app/core/db.py) converts `postgres://`/`postgresql://` `?sslmode=require` URLs into `asyncpg`-compatible `connect_args={"ssl": "require"}`.
 
 ---
@@ -118,33 +118,33 @@ Detailed data invariants and customer scoping design live in [`docs/adr/adr_0001
 | CI Pipeline (`.github/workflows/ci.yml`) | **`4`** GitHub Actions jobs: `ruff check` (`0` errors), `check_tenant_scoping.py --strict`, `pytest --cov=app`, Postgres `000`–`017` migration + integration suite, frontend `tsc` + `eslint --max-warnings=0` + `next build`, and `docker compose build` |
 | External Integrations | OpenAI (`gpt-4o-mini`, `text-embedding-3-small`), Twilio (Voice/SMS/WhatsApp), Google Maps, Clerk, Resend |
 
-### Repository Layout
+## Repository Layout
 
 ```
 convo-app/
 ├── Backend/
-│   ├── app/                       ← 44 Python modules (27,966 LOC; 129 unique (path,method) routes)
-│   │   ├── main.py                ← Core API, webhooks, voice hooks, health
-│   │   ├── routes_scoped.py       ← Tenant-scoped /s/{slug}/... routes (incl. cab & employee)
-│   │   ├── public_booking.py      ← Custom GPT Action endpoints (/s/{slug}/public/...)
-│   │   ├── router_gpt.py          ← RouterGPT discovery, geo search & handoff
-│   │   ├── booking_locking.py     ← Stylist FOR UPDATE locks & SQLSTATE 23P01 409 handling
-│   │   ├── clerk_auth.py          ← Clerk Core 3 RS256 verification & monotonic TTL JWKS cache
-│   │   ├── employee_auth.py       ← Salted bcrypt PIN hashing & HS256 employee JWTs
-│   │   └── tenancy/               ← ShopContext & 5 resolution strategies
-│   ├── migrations/                ← 18 SQL migrations (000_init.sql–017_prevent_double_booking.sql)
-│   └── tests/                     ← 17 test_*.py suites (228 unit + 55 DB integration tests)
+│   ├── app/                   ← 44 modules, 27,966 LOC, 129 unique routes
+│   │   ├── main.py            ← Core API, webhooks, voice, health
+│   │   ├── routes_scoped.py   ← Tenant-scoped /s/{slug}/... routes
+│   │   ├── public_booking.py  ← Custom GPT Actions (/s/{slug}/public/...)
+│   │   ├── router_gpt.py      ← RouterGPT discovery, geo search & handoff
+│   │   ├── booking_locking.py ← FOR UPDATE locks & 23P01 409 handling
+│   │   ├── clerk_auth.py      ← Clerk Core 3 JWT & monotonic JWKS cache
+│   │   ├── employee_auth.py   ← Salted bcrypt PINs & HS256 employee JWTs
+│   │   └── tenancy/           ← ShopContext & 5 resolution strategies
+│   ├── migrations/            ← 18 SQL files (000_init–017)
+│   └── tests/                 ← 17 suites (228 unit + 55 DB tests)
 ├── frontend/
 │   └── src/
-│       ├── app/                   ← 16 Next.js 16 App Router pages (incl. /api/backend proxy)
-│       ├── components/            ← 19 React UI components
-│       ├── hooks/                 ← 9 owner dashboard hooks
-│       └── proxy.ts               ← Next.js 16 + Clerk Core 3 route protection
+│       ├── app/               ← 16 App Router pages & /api/backend proxy
+│       ├── components/        ← 19 React UI components
+│       ├── hooks/             ← 9 owner dashboard hooks
+│       └── proxy.ts           ← Next.js 16 + Clerk Core 3 protection
 ├── docs/
-│   ├── adr/                       ← Architecture Decision Records
-│   └── media/                     ← Product walkthrough GIF & screenshots
+│   ├── adr/                   ← Architecture Decision Records
+│   └── media/                 ← Product walkthrough GIF & screenshots
 └── scripts/
-    └── check_tenant_scoping.py    ← Static AST tenant-scoping gate
+    └── check_tenant_scoping.py  ← Static AST tenant-scoping gate
 ```
 
 ---
@@ -156,11 +156,12 @@ convo-app/
 **Prerequisites:** Docker and Docker Compose.
 
 ```bash
-# Optional for local boot (required for OpenAI, Clerk auth, Twilio, Resend, or Google Maps)
+# Optional for local boot
+# Required for OpenAI, Clerk, Twilio, Resend, or Google Maps
 cp Backend/.env.example Backend/.env
 cp frontend/.env.example frontend/.env.local
 
-# Start PostgreSQL 16 + pgvector (runs migrations 000–017), FastAPI backend, and Next.js frontend
+# Start Postgres 16 + pgvector (000–017), FastAPI backend & frontend
 docker compose up --build
 ```
 
@@ -184,7 +185,7 @@ cd Backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# Run dev server (fresh databases also auto-create core tables and seed initial data on startup)
+# Run dev server (fresh DBs auto-create tables & seed data on startup)
 uvicorn app.main:app --reload --port 8000
 ```
 
