@@ -30,7 +30,11 @@ from .customer_memory import (
 )
 from .owner_chat import OwnerChatRequest, OwnerChatResponse, SUPPORTED_RULES, owner_chat_with_ai
 from .owner_actions import execute_owner_action  # Phase 4: Centralized action execution
-from .emailer import send_booking_email_with_ics
+from .emailer import (
+    build_salon_confirmation_email_html,
+    sanitize_email_header,
+    send_booking_email_with_ics,
+)
 from .sms import send_sms
 from .voice import router as voice_router
 from .public_booking import router as public_booking_router
@@ -4692,26 +4696,23 @@ async def confirm_booking(payload: ConfirmRequest, session: AsyncSession = Depen
                 description=description,
                 location=location,
             )
-            invite_url = f"{settings.public_api_base}/bookings/{booking.id}/invite"
             total_cents = service.price_cents + (secondary_service.price_cents if secondary_service else 0) - booking.discount_cents
-            html = f"""
-                <p>Hi {customer_name},</p>
-                <p>Your booking is confirmed.</p>
-                <ul>
-                  <li><strong>Service:</strong> {service_label}</li>
-                  <li><strong>Stylist:</strong> {stylist.name}</li>
-                  <li><strong>Start:</strong> {booking.start_at_utc} UTC</li>
-                  <li><strong>End:</strong> {booking.end_at_utc} UTC</li>
-                  <li><strong>Location:</strong> {location}</li>
-                  <li><strong>Total:</strong> ${total_cents / 100:.2f}</li>
-                </ul>
-                <p><a href="{invite_url}">Download calendar invite</a></p>
-            """
+            html = build_salon_confirmation_email_html(
+                customer_name=customer_name,
+                service_label=service_label,
+                stylist_name=stylist.name,
+                start_at_utc=booking.start_at_utc,
+                end_at_utc=booking.end_at_utc,
+                location=location,
+                total_cents=total_cents,
+                public_api_base=settings.public_api_base,
+                booking_id=booking.id,
+            )
             await send_booking_email_with_ics(
                 to_email=booking.customer_email,
-                subject=f"Booking confirmed: {service.name}",
+                subject=sanitize_email_header(f"Booking confirmed: {service.name}"),
                 html=html,
-                ics_filename=f"convo-booking-{booking.id}.ics",
+                ics_filename=sanitize_email_header(f"convo-booking-{booking.id}.ics"),
                 ics_text=ics_text,
             )
         except Exception as exc:

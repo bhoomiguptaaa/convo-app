@@ -712,3 +712,264 @@ def test_public_route_rejects_omitted_api_key_and_accepts_valid_key(monkeypatch)
     finally:
         app.dependency_overrides.clear()
         get_settings.cache_clear()
+
+
+# ────────────────────────────────────────────────────────────────
+# 6. HTML Email Escaping, Safe URLs & Header CRLF Protection
+# ────────────────────────────────────────────────────────────────
+
+
+def test_email_sanitization_primitives():
+    from app.emailer import (
+        escape_html,
+        sanitize_email_header,
+        sanitize_http_url,
+        validate_email_address_header,
+    )
+
+    assert escape_html('<script>alert("xss")</script> & \'single\'') == (
+        "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; &amp; &#x27;single&#x27;"
+    )
+    assert escape_html(None) == ""
+
+    assert sanitize_http_url("https://convo.example.com/s/demo") == "https://convo.example.com/s/demo"
+    assert sanitize_http_url("http://localhost:8000/bookings/1/invite") == (
+        "http://localhost:8000/bookings/1/invite"
+    )
+    for bad_url in (
+        "javascript:alert(1)",
+        "JAVASCRIPT:alert(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "vbscript:msgbox(1)",
+        "//evil.example.com/phish",
+        "https://evil.example.com\r\nX-Inject: 1",
+        "",
+        None,
+    ):
+        assert sanitize_http_url(bad_url) == ""
+
+    assert sanitize_email_header("Trip\r\nBcc: evil@example.com") == "Trip Bcc: evil@example.com"
+    assert sanitize_email_header("Cut & Style\x00\u2028Update") == "Cut & Style Update"
+
+    assert validate_email_address_header("  owner@example.com ") == "owner@example.com"
+    for bad_addr in (
+        "owner@example.com\r\nBcc: evil@example.com",
+        "owner@example.com\nCc: evil@example.com",
+        "owner@example.com\x00",
+        "   ",
+    ):
+        with pytest.raises(ValueError):
+            validate_email_address_header(bad_addr)
+
+
+@pytest.mark.asyncio
+async def test_cab_notification_emails_escape_html_block_unsafe_urls_and_strip_crlf(monkeypatch):
+    from decimal import Decimal
+    import uuid
+    from unittest.mock import patch
+    from app import cab_notifications
+    from app.cab_models import CabBookingChannel, CabBookingStatus, CabVehicleType
+    from app.cab_notifications import (
+        notify_customer_booking_confirmed,
+        notify_customer_booking_rejected,
+        notify_owner_new_booking,
+    )
+
+    monkeypatch.setattr(cab_notifications.settings, "resend_api_key", "test-resend-key")
+    monkeypatch.setattr(cab_notifications.settings, "resend_from", "noreply@example.com")
+    monkeypatch.setattr(cab_notifications.settings, "public_api_base", "javascript:alert(1)")
+
+    xss_name = '<img src=x onerror=alert("xss")>'
+    shop = SimpleNamespace(
+        id=42,
+        name='<script>alert("shop")</script>',
+        slug='shop" onclick="alert(1)',
+    )
+    booking = SimpleNamespace(
+        id=uuid.uuid4(),
+        shop_id=42,
+        channel=CabBookingChannel.WEB,
+        pickup_text="<b>Airport</b>\r\nBcc: evil@example.com",
+        drop_text="Hotel & Suites",
+        pickup_time=datetime(2026, 7, 1, 14, 30, tzinfo=timezone.utc),
+        vehicle_type=CabVehicleType.SEDAN_4,
+        flight_number='<script>AA100</script>',
+        passengers=2,
+        customer_name=xss_name,
+        customer_email="customer@example.com",
+        customer_phone='"+alert(1)+"',
+        distance_miles=Decimal("10.5"),
+        duration_minutes=18,
+        final_price=Decimal("42.00"),
+        status=CabBookingStatus.PENDING,
+        rejection_reason='<script>bad()</script> & "quoted"',
+    )
+
+    sent_payloads = []
+
+    class DummyResponse:
+        def raise_for_status(self):
+            return None
+
+    class DummyClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            sent_payloads.append(json)
+            return DummyResponse()
+
+    def _scalar_result(val):
+        r = MagicMock()
+        r.scalar_one_or_none.return_value = val
+        return r
+
+    with patch("httpx.AsyncClient", DummyClient):
+        # 1. Owner new booking notification (unsafe javascript: public_api_base must omit link)
+        s1 = AsyncMock()
+        s1.execute = AsyncMock(side_effect=[_scalar_result(shop), _scalar_result("owner@example.com")])
+        assert await notify_owner_new_booking(s1, booking) is True
+
+        # 2. Customer confirmed notification (valid https public_api_base for coverage)
+        monkeypatch.setattr(cab_notifications.settings, "public_api_base", "https://app.example.com")
+        s2 = AsyncMock()
+        s2.execute = AsyncMock(return_value=_scalar_result(shop))
+        assert await notify_customer_booking_confirmed(s2, booking) is True
+
+        # 3. Customer rejected notification
+        s3 = AsyncMock()
+        s3.execute = AsyncMock(return_value=_scalar_result(shop))
+        assert await notify_customer_booking_rejected(s3, booking) is True
+
+    assert len(sent_payloads) == 3
+
+    owner_mail, confirm_mail, reject_mail = sent_payloads
+    for payload in sent_payloads:
+        assert "\r" not in payload["subject"] and "\n" not in payload["subject"]
+        assert "<script>" not in payload["html"]
+        assert "<img " not in payload["html"]
+        assert "javascript:" not in payload["html"].lower()
+
+    assert "&lt;img src=x onerror=alert(&quot;xss&quot;)&gt;" in owner_mail["html"]
+    assert "&lt;b&gt;Airport&lt;/b&gt;" in owner_mail["html"]
+    assert "&lt;script&gt;AA100&lt;/script&gt;" in owner_mail["html"]
+    assert "href=" not in owner_mail["html"]
+    assert "&lt;script&gt;alert(&quot;shop&quot;)&lt;/script&gt;" in confirm_mail["html"]
+    assert "&lt;script&gt;bad()&lt;/script&gt; &amp; &quot;quoted&quot;" in reject_mail["html"]
+
+    # Safe HTTPS dashboard URL encodes hostile slug cleanly inside owner HTML
+    monkeypatch.setattr(cab_notifications.settings, "public_api_base", "https://app.example.com/")
+    owner_html_with_link = cab_notifications.build_owner_new_booking_html(
+        booking, shop, "https://app.example.com/"
+    )
+    assert 'href="https://app.example.com/s/shop%22%20onclick%3D%22alert%281%29/owner/cab/requests/' in owner_html_with_link
+
+    # CRLF inside customer_email must fail closed and send nothing
+    bad_booking = SimpleNamespace(**{**booking.__dict__, "customer_email": "c@example.com\r\nBcc: x@y.com"})
+    sent_payloads.clear()
+    with patch("httpx.AsyncClient", DummyClient):
+        s4 = AsyncMock()
+        s4.execute = AsyncMock(return_value=_scalar_result(shop))
+        assert await notify_customer_booking_confirmed(s4, bad_booking) is False
+    assert sent_payloads == []
+
+
+@pytest.mark.asyncio
+async def test_salon_email_builder_and_ics_sender_preserve_plaintext_and_protect_html(monkeypatch):
+    from unittest.mock import patch
+    from app.core.config import Settings
+    from app import emailer
+
+    monkeypatch.setattr(
+        emailer,
+        "get_settings",
+        lambda: Settings(_env_file=None, RESEND_API_KEY="test-key", RESEND_FROM="salon@example.com"),
+    )
+
+    safe_html = emailer.build_salon_confirmation_email_html(
+        customer_name='<script>alert(1)</script> & Pat',
+        service_label='Cut & "Style"',
+        stylist_name="Alex 'Ace'",
+        start_at_utc="2026-07-01 14:00:00+00:00",
+        end_at_utc="2026-07-01 14:45:00+00:00",
+        location='<b onclick="x()">Tempe</b>',
+        total_cents=5500,
+        public_api_base="https://api.example.com",
+        booking_id="abc-123",
+    )
+    assert "<script>" not in safe_html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; &amp; Pat" in safe_html
+    assert "Cut &amp; &quot;Style&quot;" in safe_html
+    assert "Alex &#x27;Ace&#x27;" in safe_html
+    assert "&lt;b onclick=&quot;x()&quot;&gt;Tempe&lt;/b&gt;" in safe_html
+    assert '<a href="https://api.example.com/bookings/abc-123/invite">Download calendar invite</a>' in safe_html
+
+    unsafe_html = emailer.build_salon_confirmation_email_html(
+        customer_name="Pat",
+        service_label="Cut",
+        stylist_name="Alex",
+        start_at_utc="2026-07-01 14:00:00+00:00",
+        end_at_utc="2026-07-01 14:45:00+00:00",
+        location="Tempe",
+        total_cents=5500,
+        public_api_base="javascript:alert(1)",
+        booking_id="abc-123",
+    )
+    assert "href=" not in unsafe_html
+    assert "javascript:" not in unsafe_html.lower()
+
+    sent = []
+
+    class DummyResp:
+        def raise_for_status(self):
+            return None
+
+    class DummyClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            sent.append(json)
+            return DummyResp()
+
+    raw_ics = "BEGIN:VCALENDAR\nSUMMARY:Cut & Style for O'Brien\nEND:VCALENDAR"
+    with patch("httpx.AsyncClient", DummyClient):
+        await emailer.send_booking_email_with_ics(
+            to_email="pat@example.com",
+            subject="Booking confirmed: Cut\r\nBcc: evil@example.com",
+            html=safe_html,
+            ics_filename="invite\r\n.ics",
+            ics_text=raw_ics,
+        )
+
+    assert len(sent) == 1
+    assert sent[0]["subject"] == "Booking confirmed: Cut Bcc: evil@example.com"
+    assert sent[0]["attachments"][0]["filename"] == "invite .ics"
+
+    # Plain-text ICS must NOT be HTML-escaped
+    import base64
+    decoded_ics = base64.b64decode(sent[0]["attachments"][0]["content"]).decode("utf-8")
+    assert decoded_ics == raw_ics
+
+    # CRLF in recipient header must fail closed
+    with pytest.raises(ValueError):
+        with patch("httpx.AsyncClient", DummyClient):
+            await emailer.send_booking_email_with_ics(
+                to_email="pat@example.com\r\nBcc: evil@example.com",
+                subject="Subject",
+                html=safe_html,
+                ics_filename="invite.ics",
+                ics_text=raw_ics,
+            )
