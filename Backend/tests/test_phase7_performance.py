@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import clerk_auth, main as app_main
 from app import public_booking, routes_scoped
+from app.core.db import prepare_async_database_url
 from app.models import (
     Booking,
     BookingStatus,
@@ -765,3 +766,46 @@ class TestClerkJwksCache:
         assert clerk_auth._resolve_cooldown_seconds(SimpleNamespace(clerk_jwks_refresh_cooldown_seconds=-5)) == 30
         assert clerk_auth._resolve_cooldown_seconds(SimpleNamespace(clerk_jwks_refresh_cooldown_seconds=99999)) == 3600
         assert clerk_auth._resolve_cooldown_seconds(SimpleNamespace(clerk_jwks_refresh_cooldown_seconds=45)) == 45
+
+
+class TestDeployDatabaseUrlNormalization:
+    """Unit tests for prepare_async_database_url Neon/Render compatibility."""
+
+    def test_neon_url_converts_scheme_strips_params_and_enables_ssl(self):
+        raw = (
+            "postgresql://user:pass@ep-cool.neon.tech/neondb"
+            "?sslmode=require&channel_binding=require"
+        )
+        normalized, connect_args = prepare_async_database_url(raw)
+        assert normalized == "postgresql+asyncpg://user:pass@ep-cool.neon.tech/neondb"
+        assert connect_args == {"ssl": "require"}
+
+    def test_postgres_scheme_converts_to_asyncpg(self):
+        raw = "postgres://user:pass@db.example.com:5432/convo"
+        normalized, connect_args = prepare_async_database_url(raw)
+        assert normalized == "postgresql+asyncpg://user:pass@db.example.com:5432/convo"
+        assert connect_args == {}
+
+    def test_local_asyncpg_url_stays_untouched(self):
+        raw = "postgresql+asyncpg://localhost:5432/convo_test"
+        normalized, connect_args = prepare_async_database_url(raw)
+        assert normalized == raw
+        assert connect_args == {}
+
+    def test_sslmode_disable_produces_empty_connect_args(self):
+        raw = "postgresql://user:pass@ep-cool.neon.tech/neondb?sslmode=disable"
+        normalized, connect_args = prepare_async_database_url(raw)
+        assert normalized == "postgresql+asyncpg://user:pass@ep-cool.neon.tech/neondb"
+        assert connect_args == {}
+
+    def test_neon_host_without_sslmode_enables_ssl(self):
+        raw = "postgresql://user:pass@ep-cool.us-east-2.aws.neon.tech/neondb"
+        normalized, connect_args = prepare_async_database_url(raw)
+        assert normalized == "postgresql+asyncpg://user:pass@ep-cool.us-east-2.aws.neon.tech/neondb"
+        assert connect_args == {"ssl": "require"}
+
+    def test_preserves_compatible_query_params(self):
+        raw = "postgresql://user:pass@db.example.com/convo?sslmode=verify-full&application_name=convo"
+        normalized, connect_args = prepare_async_database_url(raw)
+        assert normalized == "postgresql+asyncpg://user:pass@db.example.com/convo?application_name=convo"
+        assert connect_args == {"ssl": "require"}

@@ -186,10 +186,12 @@ def build_ics_event(
         "END:VCALENDAR",
     ]
     return "\r\n".join(lines) + "\r\n"
+_DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
+_cors_origins = settings.allowed_origins_list or list(_DEFAULT_CORS_ORIGINS)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_origins_list or ["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials="*" not in _cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -1168,8 +1170,9 @@ async def on_startup():
                 """
             )
         )
-    async with AsyncSessionLocal() as session:
-        await seed_initial_data(session)
+    if settings.auto_seed_default_shop:
+        async with AsyncSessionLocal() as session:
+            await seed_initial_data(session)
     
     # Register chat processor for voice module
     async def process_chat_turn(request: ChatRequest, session: AsyncSession) -> ChatResponse:

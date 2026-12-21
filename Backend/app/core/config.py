@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     # Default Monday-Saturday (0 = Monday, 6 = Sunday)
     working_days: str = Field(default="0,1,2,3,4,5", alias="WORKING_DAYS")
     default_shop_name: str = Field(default="Your Shop Name", alias="DEFAULT_SHOP_NAME")
+    auto_seed_default_shop: bool = Field(default=True, alias="AUTO_SEED_DEFAULT_SHOP")
     chat_timezone: str = Field(default="America/Phoenix", alias="CHAT_TIMEZONE")
     resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
     resend_from: str | None = Field(default=None, alias="RESEND_FROM")

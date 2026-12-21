@@ -144,8 +144,17 @@ type PreferredStyle = {
   image_url?: string | null;
 };
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/backend";
 const SHOP_ID = 1;
+
+function buildApiUrl(path: string): URL {
+  const fullPath = `${API_BASE}${path}`;
+  if (fullPath.startsWith("http://") || fullPath.startsWith("https://")) {
+    return new URL(fullPath);
+  }
+  const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+  return new URL(fullPath, origin);
+}
 
 function uid(prefix = "m") {
   return `${prefix}_${Math.random().toString(16).slice(2)}_${Date.now()}`;
@@ -366,7 +375,7 @@ export default function ChatPage() {
 
   const fetchLastPreferredStyle = async (email: string, serviceId: number) => {
     try {
-      const url = new URL(`${API_BASE}/customers/${encodeURIComponent(email)}/preferences`);
+      const url = buildApiUrl(`/customers/${encodeURIComponent(email)}/preferences`);
       url.searchParams.set("service_id", String(serviceId));
       const res = await fetch(url.toString());
       if (!res.ok) {
@@ -520,7 +529,7 @@ export default function ChatPage() {
     setStyleSaving(true);
     setStyleError("");
     try {
-      const url = new URL(`${API_BASE}/customers/${encodeURIComponent(email)}/preferences`);
+      const url = buildApiUrl(`/customers/${encodeURIComponent(email)}/preferences`);
       url.searchParams.set("service_id", String(serviceId));
       const res = await fetch(url.toString());
       if (!res.ok) {
@@ -672,7 +681,7 @@ export default function ChatPage() {
         (resolvedServiceId ? services.find((s) => s.id === resolvedServiceId)?.price_cents : null) ??
         selectedService?.price_cents ??
         null;
-      const url = new URL(`${API_BASE}/promos/eligible`);
+      const url = buildApiUrl("/promos/eligible");
       url.searchParams.set("trigger_point", triggerPoint);
       url.searchParams.set("shop_id", String(SHOP_ID));
       url.searchParams.set("session_id", promoSessionId);
@@ -923,7 +932,7 @@ export default function ChatPage() {
       // If service not found in loaded services, try to load slots anyway
       // by creating a temporary service object
       try {
-        const url = new URL(`${API_BASE}/availability`);
+        const url = buildApiUrl("/availability");
         url.searchParams.set("service_id", String(numericId));
         url.searchParams.set("date", date);
         url.searchParams.set("tz_offset_minutes", String(tzOffset));
@@ -1879,7 +1888,7 @@ export default function ChatPage() {
     try {
       // Determine if input is phone or email
       const isPhone = /^[\d\s\-\+\(\)]+$/.test(identity);
-      const url = new URL(`${API_BASE}/bookings/${isPhone ? 'lookup' : 'track'}`);
+      const url = buildApiUrl(`/bookings/${isPhone ? 'lookup' : 'track'}`);
       url.searchParams.set(isPhone ? "phone" : "email", identity);
       const res = await fetch(url.toString());
       if (res.ok) {

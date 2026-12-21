@@ -198,7 +198,10 @@ function SourceCard({
 // Main AskConvo Component
 // ============================================================================
 
-export default function AskConvo({ apiBase = "http://localhost:8000", onSourceClick }: AskConvoProps) {
+export default function AskConvo({
+  apiBase = process.env.NEXT_PUBLIC_API_BASE || "/api/backend",
+  onSourceClick,
+}: AskConvoProps) {
   const { getToken, isSignedIn } = useAuth();
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);

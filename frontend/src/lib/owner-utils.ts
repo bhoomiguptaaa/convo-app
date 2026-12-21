@@ -202,5 +202,5 @@ export function getTimezoneOffset() {
  * Get API base URL
  */
 export function getApiBase() {
-  return process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
+  return process.env.NEXT_PUBLIC_API_BASE || "/api/backend";
 }
