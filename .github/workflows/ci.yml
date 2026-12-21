@@ -64,6 +64,7 @@ jobs:
             tests/test_phase5_routergpt.py \
             tests/test_phase5_security.py \
             tests/test_phase7_concurrency.py::TestDoubleBookingUnit \
+            tests/test_phase7_performance.py \
             tests/test_promos.py \
             tests/test_public_booking_api_key.py \
             tests/test_rag_smoke.py \

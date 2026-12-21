@@ -22,7 +22,7 @@ from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Header, status, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import select, or_
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .booking_locking import (
@@ -715,51 +715,64 @@ async def check_availability(
         )
     
     now_utc = datetime.now(timezone.utc)
-    slots: list[AvailabilitySlotResponse] = []
-    
+    step = timedelta(minutes=30)
+    duration = timedelta(minutes=service.duration_minutes)
+
+    stylist_windows: list[tuple[Stylist, datetime, datetime]] = []
     for stylist in stylists:
         working_start, working_end = get_stylist_hours(stylist)
         day_start_utc = to_utc_from_local(local_date, working_start)
         day_end_utc = to_utc_from_local(local_date, working_end)
-        
-        # Get existing bookings
-        booking_result = await session.execute(
-            select(Booking).where(
-                Booking.shop_id == ctx.shop_id,
-                Booking.stylist_id == stylist.id,
-                Booking.end_at_utc > day_start_utc,
-                Booking.start_at_utc < day_end_utc,
-                Booking.status.in_([BookingStatus.HOLD, BookingStatus.CONFIRMED]),
-            )
+        stylist_windows.append((stylist, day_start_utc, day_end_utc))
+
+    min_start_utc = min(w[1] for w in stylist_windows)
+    max_end_utc = max(w[2] for w in stylist_windows)
+    stylist_ids = [w[0].id for w in stylist_windows]
+
+    # Batch-fetch bookings and time-off blocks for all stylists in O(1) queries
+    booking_result = await session.execute(
+        select(Booking).where(
+            Booking.shop_id == ctx.shop_id,
+            Booking.stylist_id.in_(stylist_ids),
+            Booking.end_at_utc > min_start_utc,
+            Booking.start_at_utc < max_end_utc,
+            Booking.status.in_([BookingStatus.HOLD, BookingStatus.CONFIRMED]),
         )
-        bookings = booking_result.scalars().all()
-        
-        # Get time off blocks
-        time_off_result = await session.execute(
-            select(TimeOffBlock).where(
-                TimeOffBlock.stylist_id == stylist.id,
-                TimeOffBlock.end_at_utc > day_start_utc,
-                TimeOffBlock.start_at_utc < day_end_utc,
-            )
+    )
+    time_off_result = await session.execute(
+        select(TimeOffBlock)
+        .join(Stylist, and_(Stylist.id == TimeOffBlock.stylist_id, Stylist.shop_id == ctx.shop_id))
+        .where(
+            TimeOffBlock.stylist_id.in_(stylist_ids),
+            TimeOffBlock.end_at_utc > min_start_utc,
+            TimeOffBlock.start_at_utc < max_end_utc,
         )
-        time_off_blocks = time_off_result.scalars().all()
-        
-        # Build blocked times
-        blocked_times: list[tuple[datetime, datetime]] = []
-        for booking in bookings:
-            if booking.status == BookingStatus.HOLD:
-                if booking.hold_expires_at_utc and booking.hold_expires_at_utc > now_utc:
-                    blocked_times.append((booking.start_at_utc, booking.end_at_utc))
-            else:
-                blocked_times.append((booking.start_at_utc, booking.end_at_utc))
-        
-        for block in time_off_blocks:
-            blocked_times.append((block.start_at_utc, block.end_at_utc))
-        
+    )
+
+    blocked_by_stylist: dict[int, list[tuple[datetime, datetime]]] = {sid: [] for sid in stylist_ids}
+    for booking in booking_result.scalars().all():
+        if booking.status == BookingStatus.HOLD and not (
+            booking.hold_expires_at_utc and booking.hold_expires_at_utc > now_utc
+        ):
+            continue
+        blocked_by_stylist.setdefault(booking.stylist_id, []).append(
+            (booking.start_at_utc, booking.end_at_utc)
+        )
+    for block in time_off_result.scalars().all():
+        blocked_by_stylist.setdefault(block.stylist_id, []).append(
+            (block.start_at_utc, block.end_at_utc)
+        )
+
+    slots: list[AvailabilitySlotResponse] = []
+    for stylist, day_start_utc, day_end_utc in stylist_windows:
+        blocked_times = [
+            (b_start, b_end)
+            for b_start, b_end in blocked_by_stylist.get(stylist.id, [])
+            if b_end > day_start_utc and b_start < day_end_utc
+        ]
+
         # Generate slots
         cursor = day_start_utc
-        step = timedelta(minutes=30)
-        duration = timedelta(minutes=service.duration_minutes)
         
         while cursor + duration <= day_end_utc:
             slot_start = cursor

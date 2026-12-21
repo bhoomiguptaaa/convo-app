@@ -35,9 +35,9 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, func, or_
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import aliased, joinedload
 
 from .auth import (
     AUDIT_OWNER_CHAT,
@@ -1862,12 +1862,20 @@ async def scoped_owner_schedule(
     day_start = to_utc_from_local(local_date, time(0, 0), tz_offset_minutes)
     day_end = to_utc_from_local(local_date + timedelta(days=1), time(0, 0), tz_offset_minutes)
 
-    # Fetch bookings for the day
+    # Fetch bookings for the day (outerjoin optional secondary service to avoid N+1)
     from .models import Service  # Already imported at top
+    SecondaryService = aliased(Service)
     booking_result = await session.execute(
-        select(Booking, Service, Stylist)
-        .join(Service, Service.id == Booking.service_id)
-        .join(Stylist, Stylist.id == Booking.stylist_id)
+        select(Booking, Service, Stylist, SecondaryService)
+        .join(Service, and_(Service.id == Booking.service_id, Service.shop_id == ctx.shop_id))
+        .join(Stylist, and_(Stylist.id == Booking.stylist_id, Stylist.shop_id == ctx.shop_id))
+        .outerjoin(
+            SecondaryService,
+            and_(
+                SecondaryService.id == Booking.secondary_service_id,
+                SecondaryService.shop_id == ctx.shop_id,
+            ),
+        )
         .where(
             Booking.shop_id == ctx.shop_id,
             Booking.start_at_utc < day_end,
@@ -1876,34 +1884,22 @@ async def scoped_owner_schedule(
         )
         .order_by(Booking.start_at_utc)
     )
-    bookings = []
-    for booking, service, stylist in booking_result.all():
-        secondary_service_name = None
-        if booking.secondary_service_id:
-            secondary_result = await session.execute(
-                select(Service).where(
-                    Service.id == booking.secondary_service_id,
-                    Service.shop_id == ctx.shop_id
-                )
-            )
-            secondary_service = secondary_result.scalar_one_or_none()
-            if secondary_service:
-                secondary_service_name = secondary_service.name
-        bookings.append(
-            OwnerScheduleBooking(
-                id=str(booking.id),
-                stylist_id=stylist.id,
-                stylist_name=stylist.name,
-                service_name=service.name,
-                secondary_service_name=secondary_service_name,
-                customer_name=booking.customer_name,
-                status=booking.status.value,
-                preferred_style_text=booking.preferred_style_text,
-                preferred_style_image_url=booking.preferred_style_image_url,
-                start_time=to_local_time_str(booking.start_at_utc, tz_offset_minutes),
-                end_time=to_local_time_str(booking.end_at_utc, tz_offset_minutes),
-            )
+    bookings = [
+        OwnerScheduleBooking(
+            id=str(booking.id),
+            stylist_id=stylist.id,
+            stylist_name=stylist.name,
+            service_name=service.name,
+            secondary_service_name=secondary_service.name if secondary_service else None,
+            customer_name=booking.customer_name,
+            status=booking.status.value,
+            preferred_style_text=booking.preferred_style_text,
+            preferred_style_image_url=booking.preferred_style_image_url,
+            start_time=to_local_time_str(booking.start_at_utc, tz_offset_minutes),
+            end_time=to_local_time_str(booking.end_at_utc, tz_offset_minutes),
         )
+        for booking, service, stylist, secondary_service in booking_result.all()
+    ]
 
     # Fetch time off blocks for the day
     time_off_result = await session.execute(

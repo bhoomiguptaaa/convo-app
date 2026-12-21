@@ -5,7 +5,7 @@ import time as time_module
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
-from typing import List
+from typing import List, Sequence
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, status, UploadFile
@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 import httpx
 
 from .core.config import get_settings
@@ -844,6 +845,67 @@ async def fetch_stylist(session: AsyncSession, stylist_id: int, shop_id: int | N
     return stylist
 
 
+async def get_active_bookings_by_stylist(
+    session: AsyncSession,
+    stylist_ids: Sequence[int],
+    window_start: datetime,
+    window_end: datetime,
+    now: datetime,
+    *,
+    shop_id: int | None = None,
+    exclude_booking_id: uuid.UUID | None = None,
+) -> dict[int, List[BlockedTime]]:
+    """Batch-fetch active bookings and time-off blocks for a list of stylists."""
+    if not stylist_ids:
+        return {}
+
+    blocked_by_stylist: dict[int, List[BlockedTime]] = {sid: [] for sid in stylist_ids}
+
+    booking_stmt = (
+        select(Booking)
+        .where(
+            Booking.stylist_id.in_(stylist_ids),
+            Booking.end_at_utc > window_start,
+            Booking.start_at_utc < window_end,
+            Booking.status.in_([BookingStatus.HOLD, BookingStatus.CONFIRMED]),
+        )
+        .order_by(Booking.start_at_utc)
+    )
+    if shop_id is not None:
+        booking_stmt = booking_stmt.where(Booking.shop_id == shop_id)
+
+    result = await session.execute(booking_stmt)
+    for booking in result.scalars().all():
+        if exclude_booking_id and booking.id == exclude_booking_id:
+            continue
+        if booking.status == BookingStatus.HOLD and not (
+            booking.hold_expires_at_utc and booking.hold_expires_at_utc > now
+        ):
+            continue
+        blocked_by_stylist.setdefault(booking.stylist_id, []).append(
+            BlockedTime(start_at_utc=booking.start_at_utc, end_at_utc=booking.end_at_utc)
+        )
+
+    time_off_stmt = select(TimeOffBlock).where(
+        TimeOffBlock.stylist_id.in_(stylist_ids),
+        TimeOffBlock.end_at_utc > window_start,
+        TimeOffBlock.start_at_utc < window_end,
+    )
+    if shop_id is not None:
+        time_off_stmt = time_off_stmt.join(
+            Stylist,
+            and_(Stylist.id == TimeOffBlock.stylist_id, Stylist.shop_id == shop_id),
+        )
+
+    time_off_result = await session.execute(time_off_stmt)
+    for block in time_off_result.scalars().all():
+        blocked_by_stylist.setdefault(block.stylist_id, []).append(
+            BlockedTime(start_at_utc=block.start_at_utc, end_at_utc=block.end_at_utc)
+        )
+
+    return blocked_by_stylist
+
+
 async def get_active_bookings_for_stylist(
     session: AsyncSession,
     stylist_id: int,
@@ -851,48 +913,19 @@ async def get_active_bookings_for_stylist(
     window_end: datetime,
     now: datetime,
     exclude_booking_id: uuid.UUID | None = None,
+    *,
+    shop_id: int | None = None,
 ) -> List[BlockedTime]:
-    result = await session.execute(
-        select(Booking)
-        .where(
-            Booking.stylist_id == stylist_id,
-            Booking.end_at_utc > window_start,
-            Booking.start_at_utc < window_end,
-            Booking.status.in_([BookingStatus.HOLD, BookingStatus.CONFIRMED]),
-        )
-        .order_by(Booking.start_at_utc)
+    blocked = await get_active_bookings_by_stylist(
+        session,
+        [stylist_id],
+        window_start,
+        window_end,
+        now,
+        shop_id=shop_id,
+        exclude_booking_id=exclude_booking_id,
     )
-    bookings = result.scalars().all()
-
-    # Filter out expired holds; keep others
-    active: list[Booking] = []
-    for booking in bookings:
-        if exclude_booking_id and booking.id == exclude_booking_id:
-            continue
-        if booking.status == BookingStatus.HOLD:
-            if booking.hold_expires_at_utc and booking.hold_expires_at_utc > now:
-                active.append(booking)
-        else:
-            active.append(booking)
-
-    blocked: list[BlockedTime] = [
-        BlockedTime(start_at_utc=b.start_at_utc, end_at_utc=b.end_at_utc) for b in active
-    ]
-
-    time_off_result = await session.execute(
-        select(TimeOffBlock).where(
-            TimeOffBlock.stylist_id == stylist_id,
-            TimeOffBlock.end_at_utc > window_start,
-            TimeOffBlock.start_at_utc < window_end,
-        )
-    )
-    time_off_blocks = time_off_result.scalars().all()
-    blocked.extend(
-        BlockedTime(start_at_utc=block.start_at_utc, end_at_utc=block.end_at_utc)
-        for block in time_off_blocks
-    )
-
-    return blocked
+    return blocked.get(stylist_id, [])
 
 
 def make_slots_for_stylist(
@@ -3903,10 +3936,18 @@ async def _get_owner_schedule_internal(
     day_start = to_utc_from_local(local_date, time(0, 0), tz_offset_minutes)
     day_end = to_utc_from_local(local_date + timedelta(days=1), time(0, 0), tz_offset_minutes)
 
+    SecondaryService = aliased(Service)
     booking_result = await session.execute(
-        select(Booking, Service, Stylist)
-        .join(Service, Service.id == Booking.service_id)
-        .join(Stylist, Stylist.id == Booking.stylist_id)
+        select(Booking, Service, Stylist, SecondaryService)
+        .join(Service, and_(Service.id == Booking.service_id, Service.shop_id == ctx.shop_id))
+        .join(Stylist, and_(Stylist.id == Booking.stylist_id, Stylist.shop_id == ctx.shop_id))
+        .outerjoin(
+            SecondaryService,
+            and_(
+                SecondaryService.id == Booking.secondary_service_id,
+                SecondaryService.shop_id == ctx.shop_id,
+            ),
+        )
         .where(
             Booking.shop_id == ctx.shop_id,
             Booking.start_at_utc < day_end,
@@ -3915,31 +3956,22 @@ async def _get_owner_schedule_internal(
         )
         .order_by(Booking.start_at_utc)
     )
-    bookings = []
-    for booking, service, stylist in booking_result.all():
-        secondary_service_name = None
-        if booking.secondary_service_id:
-            secondary_result = await session.execute(
-                select(Service).where(Service.id == booking.secondary_service_id, Service.shop_id == ctx.shop_id)
-            )
-            secondary_service = secondary_result.scalar_one_or_none()
-            if secondary_service:
-                secondary_service_name = secondary_service.name
-        bookings.append(
-            OwnerScheduleBooking(
-                id=booking.id,
-                stylist_id=stylist.id,
-                stylist_name=stylist.name,
-                service_name=service.name,
-                secondary_service_name=secondary_service_name,
-                customer_name=booking.customer_name,
-                status=booking.status,
-                preferred_style_text=booking.preferred_style_text,
-                preferred_style_image_url=booking.preferred_style_image_url,
-                start_time=to_local_time_str(booking.start_at_utc, tz_offset_minutes),
-                end_time=to_local_time_str(booking.end_at_utc, tz_offset_minutes),
-            )
+    bookings = [
+        OwnerScheduleBooking(
+            id=booking.id,
+            stylist_id=stylist.id,
+            stylist_name=stylist.name,
+            service_name=service.name,
+            secondary_service_name=secondary_service.name if secondary_service else None,
+            customer_name=booking.customer_name,
+            status=booking.status,
+            preferred_style_text=booking.preferred_style_text,
+            preferred_style_image_url=booking.preferred_style_image_url,
+            start_time=to_local_time_str(booking.start_at_utc, tz_offset_minutes),
+            end_time=to_local_time_str(booking.end_at_utc, tz_offset_minutes),
         )
+        for booking, service, stylist, secondary_service in booking_result.all()
+    ]
 
     time_off_result = await session.execute(
         select(TimeOffBlock, Stylist)
@@ -4033,6 +4065,7 @@ async def _reschedule_owner_booking_internal(
         end_at_utc,
         now,
         exclude_booking_id=booking.id,
+        shop_id=ctx.shop_id,
     )
     if any(overlap(start_at_utc, end_at_utc, b.start_at_utc, b.end_at_utc) for b in blocked):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Slot not available")
@@ -4078,22 +4111,34 @@ async def get_availability(
         return []
 
     now = datetime.now(timezone.utc)
-    slots: list[AvailabilitySlot] = []
-
+    total_duration = service.duration_minutes + (
+        secondary_service.duration_minutes if secondary_service else 0
+    )
+    stylist_windows: list[tuple[Stylist, time, time, datetime, datetime]] = []
     for stylist in stylists:
         working_start, working_end = get_stylist_hours(stylist)
         day_start_utc = to_utc_from_local(local_date, working_start, tz_offset_minutes)
         day_end_utc = to_utc_from_local(local_date, working_end, tz_offset_minutes)
-        blocked = await get_active_bookings_for_stylist(
-            session,
-            stylist.id,
-            day_start_utc,
-            day_end_utc,
-            now,
-        )
-        total_duration = service.duration_minutes + (
-            secondary_service.duration_minutes if secondary_service else 0
-        )
+        stylist_windows.append((stylist, working_start, working_end, day_start_utc, day_end_utc))
+
+    min_start_utc = min(w[3] for w in stylist_windows)
+    max_end_utc = max(w[4] for w in stylist_windows)
+    blocked_by_stylist = await get_active_bookings_by_stylist(
+        session,
+        [w[0].id for w in stylist_windows],
+        min_start_utc,
+        max_end_utc,
+        now,
+        shop_id=service.shop_id,
+    )
+
+    slots: list[AvailabilitySlot] = []
+    for stylist, working_start, working_end, day_start_utc, day_end_utc in stylist_windows:
+        blocked = [
+            b
+            for b in blocked_by_stylist.get(stylist.id, [])
+            if b.end_at_utc > day_start_utc and b.start_at_utc < day_end_utc
+        ]
         slots.extend(
             make_slots_for_stylist(
                 stylist,
@@ -4593,6 +4638,64 @@ class CustomerProfileResponse(BaseModel):
     last_booking_at: datetime | None
 
 
+async def _fetch_booking_track_responses(
+    session: AsyncSession,
+    filter_clause,
+) -> list[BookingTrackResponse]:
+    """Fetch customer bookings with primary/secondary services and stylist in one query."""
+    SecondaryService = aliased(Service)
+    result = await session.execute(
+        select(Booking, Service, SecondaryService, Stylist)
+        .outerjoin(
+            Service,
+            and_(Service.id == Booking.service_id, Service.shop_id == Booking.shop_id),
+        )
+        .outerjoin(
+            SecondaryService,
+            and_(
+                SecondaryService.id == Booking.secondary_service_id,
+                SecondaryService.shop_id == Booking.shop_id,
+            ),
+        )
+        .outerjoin(
+            Stylist,
+            and_(Stylist.id == Booking.stylist_id, Stylist.shop_id == Booking.shop_id),
+        )
+        .where(filter_clause)
+        .order_by(Booking.start_at_utc.desc())
+    )
+
+    response: list[BookingTrackResponse] = []
+    for booking, service, secondary_service, stylist in result.all():
+        service_price = service.price_cents if service else 0
+        secondary_price = secondary_service.price_cents if secondary_service else 0
+        discount_cents = booking.discount_cents or 0
+        total_price = max(service_price + secondary_price - discount_cents, 0)
+
+        response.append(
+            BookingTrackResponse(
+                booking_id=booking.id,
+                service_name=service.name if service else "Unknown Service",
+                secondary_service_name=secondary_service.name if secondary_service else None,
+                stylist_name=stylist.name if stylist else "Unknown Stylist",
+                customer_name=booking.customer_name,
+                customer_email=booking.customer_email,
+                customer_phone=booking.customer_phone,
+                preferred_style_text=booking.preferred_style_text,
+                preferred_style_image_url=booking.preferred_style_image_url,
+                start_time=booking.start_at_utc,
+                end_time=booking.end_at_utc,
+                status=booking.status.value,
+                created_at=booking.created_at,
+                service_price_cents=service_price,
+                secondary_service_price_cents=secondary_price if secondary_service else None,
+                discount_cents=discount_cents,
+                total_price_cents=total_price,
+            )
+        )
+    return response
+
+
 @app.get("/bookings/track")
 async def track_bookings(email: str, session: AsyncSession = Depends(get_session)):
     """Track bookings by customer email."""
@@ -4600,56 +4703,7 @@ async def track_bookings(email: str, session: AsyncSession = Depends(get_session
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email is required")
 
     normalized_email = email.strip().lower()
-
-    # Get all bookings for this email
-    result = await session.execute(
-        select(Booking)
-        .where(Booking.customer_email == normalized_email)
-        .order_by(Booking.start_at_utc.desc())
-    )
-    bookings = result.scalars().all()
-    
-    # Fetch service and stylist names for each booking
-    response = []
-    for booking in bookings:
-        svc_result = await session.execute(select(Service).where(Service.id == booking.service_id, Service.shop_id == booking.shop_id))
-        service = svc_result.scalar_one_or_none()
-        secondary_service = None
-        if booking.secondary_service_id:
-            secondary_result = await session.execute(
-                select(Service).where(Service.id == booking.secondary_service_id, Service.shop_id == booking.shop_id)
-            )
-            secondary_service = secondary_result.scalar_one_or_none()
-
-        stylist_result = await session.execute(select(Stylist).where(Stylist.id == booking.stylist_id, Stylist.shop_id == booking.shop_id))
-        stylist = stylist_result.scalar_one_or_none()
-        
-        service_price = service.price_cents if service else 0
-        secondary_price = secondary_service.price_cents if secondary_service else 0
-        discount_cents = booking.discount_cents or 0
-        total_price = max(service_price + secondary_price - discount_cents, 0)
-        
-        response.append(BookingTrackResponse(
-            booking_id=booking.id,
-            service_name=service.name if service else "Unknown Service",
-            secondary_service_name=secondary_service.name if secondary_service else None,
-            stylist_name=stylist.name if stylist else "Unknown Stylist",
-            customer_name=booking.customer_name,
-            customer_email=booking.customer_email,
-            customer_phone=booking.customer_phone,
-            preferred_style_text=booking.preferred_style_text,
-            preferred_style_image_url=booking.preferred_style_image_url,
-            start_time=booking.start_at_utc,
-            end_time=booking.end_at_utc,
-            status=booking.status.value,
-            created_at=booking.created_at,
-            service_price_cents=service_price,
-            secondary_service_price_cents=secondary_price if secondary_service else None,
-            discount_cents=discount_cents,
-            total_price_cents=total_price,
-        ))
-    
-    return response
+    return await _fetch_booking_track_responses(session, Booking.customer_email == normalized_email)
 
 
 @app.get("/bookings/lookup")
@@ -4662,55 +4716,7 @@ async def lookup_bookings(phone: str, session: AsyncSession = Depends(get_sessio
     if not normalized_phone:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid phone number")
 
-    # Get all bookings for this phone
-    result = await session.execute(
-        select(Booking)
-        .where(Booking.customer_phone == normalized_phone)
-        .order_by(Booking.start_at_utc.desc())
-    )
-    bookings = result.scalars().all()
-    
-    # Fetch service and stylist names for each booking
-    response = []  
-    for booking in bookings:
-        svc_result = await session.execute(select(Service).where(Service.id == booking.service_id, Service.shop_id == booking.shop_id))
-        service = svc_result.scalar_one_or_none()
-        secondary_service = None
-        if booking.secondary_service_id:
-            secondary_result = await session.execute(
-                select(Service).where(Service.id == booking.secondary_service_id, Service.shop_id == booking.shop_id)
-            )
-            secondary_service = secondary_result.scalar_one_or_none()
-
-        stylist_result = await session.execute(select(Stylist).where(Stylist.id == booking.stylist_id, Stylist.shop_id == booking.shop_id))
-        stylist = stylist_result.scalar_one_or_none()
-        
-        service_price = service.price_cents if service else 0
-        secondary_price = secondary_service.price_cents if secondary_service else 0
-        discount_cents = booking.discount_cents or 0
-        total_price = max(service_price + secondary_price - discount_cents, 0)
-        
-        response.append(BookingTrackResponse(
-            booking_id=booking.id,
-            service_name=service.name if service else "Unknown Service",
-            secondary_service_name=secondary_service.name if secondary_service else None,
-            stylist_name=stylist.name if stylist else "Unknown Stylist",
-            customer_name=booking.customer_name,
-            customer_email=booking.customer_email,
-            customer_phone=booking.customer_phone,
-            preferred_style_text=booking.preferred_style_text,
-            preferred_style_image_url=booking.preferred_style_image_url,
-            start_time=booking.start_at_utc,
-            end_time=booking.end_at_utc,
-            status=booking.status.value,
-            created_at=booking.created_at,
-            service_price_cents=service_price,
-            secondary_service_price_cents=secondary_price if secondary_service else None,
-            discount_cents=discount_cents,
-            total_price_cents=total_price,
-        ))
-    
-    return response
+    return await _fetch_booking_track_responses(session, Booking.customer_phone == normalized_phone)
 
 
 @app.get("/customers/{email}", response_model=CustomerProfileResponse)
@@ -4815,26 +4821,24 @@ async def get_bookings_by_service(service_id: int, session: AsyncSession = Depen
     one_week_later = local_now + timedelta(days=7)
     
     result = await session.execute(
-        select(Booking)
+        select(Booking, Stylist)
+        .outerjoin(
+            Stylist,
+            and_(Stylist.id == Booking.stylist_id, Stylist.shop_id == Booking.shop_id),
+        )
         .where(
             and_(
                 Booking.service_id == service_id,
                 Booking.start_at_utc >= local_now,
                 Booking.start_at_utc < one_week_later,
-                Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.HOLD])
+                Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.HOLD]),
             )
         )
         .order_by(Booking.start_at_utc)
     )
-    
-    bookings = result.scalars().all()
-    details = []
-    
-    for booking in bookings:
-        stylist_result = await session.execute(select(Stylist).where(Stylist.id == booking.stylist_id, Stylist.shop_id == booking.shop_id))
-        stylist = stylist_result.scalar_one_or_none()
-        
-        details.append(ServiceBookingDetail(
+
+    return [
+        ServiceBookingDetail(
             id=str(booking.id),
             customer_name=booking.customer_name,
             customer_email=booking.customer_email,
@@ -4843,10 +4847,10 @@ async def get_bookings_by_service(service_id: int, session: AsyncSession = Depen
             start_time=booking.start_at_utc,
             end_time=booking.end_at_utc,
             status=booking.status.value,
-            created_at=booking.created_at
-        ))
-    
-    return details
+            created_at=booking.created_at,
+        )
+        for booking, stylist in result.all()
+    ]
 
 
 # ────────────────────────────────────────────────────────────────
