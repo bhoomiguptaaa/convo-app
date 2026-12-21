@@ -65,7 +65,19 @@ export function useOwnerCustomerLookup(shopSlug?: string) {
       });
       
       if (res.ok) {
-        const data: CustomerProfile = await res.json();
+        const raw = (await res.json()) as Partial<CustomerProfile>;
+        const data: CustomerProfile = {
+          email: raw.email ?? null,
+          phone: raw.phone ?? null,
+          name: raw.name ?? null,
+          preferred_stylist: raw.preferred_stylist ?? null,
+          last_service: raw.last_service ?? null,
+          last_stylist: raw.last_stylist ?? null,
+          average_spend_cents: Number(raw.average_spend_cents ?? 0),
+          total_bookings: Number(raw.total_bookings ?? 0),
+          total_spend_cents: Number(raw.total_spend_cents ?? 0),
+          last_booking_at: raw.last_booking_at ?? null,
+        };
         setProfile(data);
         return data;
       } else if (res.status === 404) {

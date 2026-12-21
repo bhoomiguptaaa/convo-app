@@ -49,6 +49,13 @@ export function AnalyticsDashboard({
   onChangeRange,
   onFetchAiInsights,
 }: AnalyticsDashboardProps) {
+  const byService = Array.isArray(summary?.by_service) ? summary.by_service : [];
+  const byStylist = Array.isArray(summary?.by_stylist) ? summary.by_stylist : [];
+  const timeDist = summary?.time_distribution ?? { morning: 0, afternoon: 0, evening: 0 };
+  const bookingsDelta = Number(summary?.bookings_delta ?? 0);
+  const noShowRate = Number(summary?.no_show_rate ?? 0);
+  const noShowRateDelta = Number(summary?.no_show_rate_delta ?? 0);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -98,24 +105,24 @@ export function AnalyticsDashboard({
             <div className="glass rounded-xl p-4 border border-white/5">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs text-gray-500">Total Bookings</span>
-                {summary.bookings_delta !== 0 && (
+                {bookingsDelta !== 0 && (
                   <span
                     className={`text-xs flex items-center gap-0.5 ${
-                      summary.bookings_delta > 0 ? "text-emerald-400" : "text-red-400"
+                      bookingsDelta > 0 ? "text-emerald-400" : "text-red-400"
                     }`}
                   >
-                    {summary.bookings_delta > 0 ? (
+                    {bookingsDelta > 0 ? (
                       <TrendingUp className="w-3 h-3" />
                     ) : (
                       <TrendingDown className="w-3 h-3" />
                     )}
-                    {Math.abs(summary.bookings_delta).toFixed(1)}%
+                    {Math.abs(bookingsDelta).toFixed(1)}%
                   </span>
                 )}
               </div>
-              <p className="text-2xl font-bold text-white">{summary.bookings_total}</p>
+              <p className="text-2xl font-bold text-white">{summary.bookings_total ?? 0}</p>
               <p className="text-[10px] text-gray-500 mt-1">
-                vs {summary.prev_bookings_total} prev
+                vs {summary.prev_bookings_total ?? 0} prev
               </p>
             </div>
 
@@ -126,10 +133,10 @@ export function AnalyticsDashboard({
                 <DollarSign className="w-3 h-3 text-emerald-400" />
               </div>
               <p className="text-2xl font-bold text-emerald-400">
-                {formatMoney(summary.estimated_revenue_cents)}
+                {formatMoney(summary.estimated_revenue_cents ?? 0)}
               </p>
               <p className="text-[10px] text-gray-500 mt-1">
-                from {summary.completed_count} completed
+                from {summary.completed_count ?? 0} completed
               </p>
             </div>
 
@@ -137,30 +144,30 @@ export function AnalyticsDashboard({
             <div className="glass rounded-xl p-4 border border-white/5">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs text-gray-500">No-Show Rate</span>
-                {summary.no_show_rate_delta !== 0 && (
+                {noShowRateDelta !== 0 && (
                   <span
                     className={`text-xs flex items-center gap-0.5 ${
-                      summary.no_show_rate_delta < 0 ? "text-emerald-400" : "text-red-400"
+                      noShowRateDelta < 0 ? "text-emerald-400" : "text-red-400"
                     }`}
                   >
-                    {summary.no_show_rate_delta < 0 ? (
+                    {noShowRateDelta < 0 ? (
                       <TrendingDown className="w-3 h-3" />
                     ) : (
                       <TrendingUp className="w-3 h-3" />
                     )}
-                    {Math.abs(summary.no_show_rate_delta).toFixed(1)}%
+                    {Math.abs(noShowRateDelta).toFixed(1)}%
                   </span>
                 )}
               </div>
               <p
                 className={`text-2xl font-bold ${
-                  summary.no_show_rate > 15 ? "text-red-400" : "text-white"
+                  noShowRate > 15 ? "text-red-400" : "text-white"
                 }`}
               >
-                {summary.no_show_rate.toFixed(1)}%
+                {noShowRate.toFixed(1)}%
               </p>
               <p className="text-[10px] text-gray-500 mt-1">
-                {summary.no_show_count} no-shows
+                {summary.no_show_count ?? 0} no-shows
               </p>
             </div>
 
@@ -171,19 +178,19 @@ export function AnalyticsDashboard({
                 <div className="flex items-center gap-1">
                   <Sun className="w-3 h-3 text-yellow-400" />
                   <span className="text-gray-400">
-                    {summary.time_distribution.morning}
+                    {timeDist.morning}
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
                   <Sunset className="w-3 h-3 text-orange-400" />
                   <span className="text-gray-400">
-                    {summary.time_distribution.afternoon}
+                    {timeDist.afternoon}
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
                   <Moon className="w-3 h-3 text-purple-400" />
                   <span className="text-gray-400">
-                    {summary.time_distribution.evening}
+                    {timeDist.evening}
                   </span>
                 </div>
               </div>
@@ -191,14 +198,14 @@ export function AnalyticsDashboard({
           </div>
 
           {/* Service Breakdown */}
-          {summary.by_service.length > 0 && (
+          {byService.length > 0 && (
             <div>
               <h3 className="text-xs font-medium text-white mb-3 flex items-center gap-2">
                 <Scissors className="w-3 h-3 text-[#00d4ff]" />
                 By Service
               </h3>
               <div className="space-y-2">
-                {summary.by_service.slice(0, 5).map((svc) => (
+                {byService.slice(0, 5).map((svc) => (
                   <div
                     key={svc.service_id}
                     className="glass rounded-lg p-3 border border-white/5"
@@ -227,14 +234,14 @@ export function AnalyticsDashboard({
           )}
 
           {/* Stylist Breakdown */}
-          {summary.by_stylist.length > 0 && (
+          {byStylist.length > 0 && (
             <div>
               <h3 className="text-xs font-medium text-white mb-3 flex items-center gap-2">
                 <Users className="w-3 h-3 text-[#00d4ff]" />
                 By Stylist
               </h3>
               <div className="space-y-2">
-                {summary.by_stylist.map((sty) => (
+                {byStylist.map((sty) => (
                   <div
                     key={sty.stylist_id}
                     className="glass rounded-lg p-3 border border-white/5"
@@ -306,7 +313,7 @@ export function AnalyticsDashboard({
                 className="space-y-4"
               >
                 {/* Executive Summary */}
-                {aiInsights.executive_summary.length > 0 && (
+                {Array.isArray(aiInsights.executive_summary) && aiInsights.executive_summary.length > 0 && (
                   <div className="glass rounded-lg p-4 border border-purple-500/20">
                     <h4 className="text-[11px] font-semibold text-purple-300 mb-2">
                       Summary
@@ -323,7 +330,7 @@ export function AnalyticsDashboard({
                 )}
 
                 {/* Anomalies */}
-                {aiInsights.anomalies.length > 0 && (
+                {Array.isArray(aiInsights.anomalies) && aiInsights.anomalies.length > 0 && (
                   <div className="glass rounded-lg p-4 border border-yellow-500/20">
                     <h4 className="text-[11px] font-semibold text-yellow-300 mb-2 flex items-center gap-1">
                       <AlertCircle className="w-3 h-3" /> Anomalies Detected
@@ -341,7 +348,7 @@ export function AnalyticsDashboard({
                             {a.direction === "increase" ? "↑" : "↓"} {a.metric}
                           </span>
                           : {a.value}
-                          {a.likely_causes.length > 0 && (
+                          {Array.isArray(a.likely_causes) && a.likely_causes.length > 0 && (
                             <span className="text-gray-500 ml-1">
                               (Possible: {a.likely_causes.join(", ")})
                             </span>
@@ -353,7 +360,7 @@ export function AnalyticsDashboard({
                 )}
 
                 {/* Insights */}
-                {aiInsights.insights.length > 0 && (
+                {Array.isArray(aiInsights.insights) && aiInsights.insights.length > 0 && (
                   <div className="space-y-2">
                     {aiInsights.insights.map((ins, i) => (
                       <div
@@ -384,7 +391,7 @@ export function AnalyticsDashboard({
                 )}
 
                 {/* Recommendations */}
-                {aiInsights.recommendations.length > 0 && (
+                {Array.isArray(aiInsights.recommendations) && aiInsights.recommendations.length > 0 && (
                   <div>
                     <h4 className="text-[11px] font-semibold text-emerald-300 mb-2">
                       Recommendations
@@ -421,7 +428,7 @@ export function AnalyticsDashboard({
                 )}
 
                 {/* Questions */}
-                {aiInsights.questions_for_owner.length > 0 && (
+                {Array.isArray(aiInsights.questions_for_owner) && aiInsights.questions_for_owner.length > 0 && (
                   <div className="glass rounded-lg p-3 border border-white/5">
                     <h4 className="text-[11px] font-semibold text-gray-400 mb-2">
                       Questions to Consider

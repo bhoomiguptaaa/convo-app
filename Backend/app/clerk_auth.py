@@ -18,6 +18,7 @@ Usage:
 """
 
 import logging
+import re
 import threading
 import time
 from typing import Any, Optional
@@ -42,6 +43,25 @@ _cached_jwks_fetched_at: float | None = None
 _cached_jwks_expires_at: float = 0.0
 _last_refresh_attempt_at: float | None = None
 _last_refresh_failed_at: float | None = None
+
+
+def _normalize_clerk_frontend_api(raw: str | None) -> str:
+    """Strip whitespace, URL schemes, and trailing slashes from CLERK_FRONTEND_API."""
+    cleaned = (raw or "").strip()
+    cleaned = re.sub(r"^(?:https?://)+", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.rstrip("/")
+
+
+def _build_clerk_issuer(clerk_frontend_api: str | None) -> str:
+    """Build normalized https://<host> issuer URL for Clerk JWT verification."""
+    host = _normalize_clerk_frontend_api(clerk_frontend_api)
+    return f"https://{host}" if host else ""
+
+
+def _build_clerk_jwks_url(clerk_frontend_api: str | None) -> str:
+    """Build normalized Clerk JWKS endpoint URL from CLERK_FRONTEND_API."""
+    issuer = _build_clerk_issuer(clerk_frontend_api)
+    return f"{issuer}/.well-known/jwks.json" if issuer else ""
 
 
 def _resolve_ttl_seconds(settings: Any) -> int:
@@ -260,7 +280,7 @@ def verify_clerk_token(token: str) -> dict:
             )
 
         # IMPORTANT: issuer MUST match your Clerk domain for security
-        issuer = f"https://{settings.clerk_frontend_api}"
+        issuer = _build_clerk_issuer(getattr(settings, "clerk_frontend_api", None))
 
         try:
             unverified_payload = jwt.decode(token, options={"verify_signature": False})
@@ -299,7 +319,8 @@ def verify_clerk_token(token: str) -> dict:
         logger.warning(f"Token verification failed: {str(e)}")
         try:
             unverified = jwt.decode(token, options={"verify_signature": False})
-            logger.warning(f"Token issuer: {unverified.get('iss')}, Expected: https://{settings.clerk_frontend_api}")
+            expected_issuer = _build_clerk_issuer(getattr(settings, "clerk_frontend_api", None))
+            logger.warning(f"Token issuer: {unverified.get('iss')}, Expected: {expected_issuer}")
             logger.warning(f"Token sub (user_id): {unverified.get('sub')}")
         except Exception:
             pass

@@ -25,6 +25,8 @@ export function TimeOffApprovalCard({
   onApprove,
   onReject,
 }: TimeOffApprovalCardProps) {
+  const safeRequests = Array.isArray(requests) ? requests : [];
+  const safeStylists = Array.isArray(stylists) ? stylists : [];
   return (
     <div className="glass-card rounded-2xl p-4 border border-white/5">
       <div className="flex items-center justify-between mb-4">
@@ -41,19 +43,22 @@ export function TimeOffApprovalCard({
         </button>
       </div>
 
-      {loading && requests.length === 0 ? (
+      {loading && safeRequests.length === 0 ? (
         <div className="text-xs text-gray-500 flex items-center gap-2">
           <div className="spinner w-4 h-4" />
           Loading...
         </div>
-      ) : requests.length === 0 ? (
+      ) : safeRequests.length === 0 ? (
         <div className="text-xs text-gray-500 py-4 text-center">
           No pending requests
         </div>
       ) : (
         <div className="space-y-3 max-h-64 overflow-y-auto scrollbar-hide">
-          {requests.map((request) => {
-            const stylist = stylists.find((s) => s.id === request.stylist_id);
+          {safeRequests.map((request) => {
+            const stylist = safeStylists.find((s) => s.id === request.stylist_id);
+            const stylistLabel = request.stylist_name || stylist?.name || `Stylist #${request.stylist_id}`;
+            const startDateValid = request.start_date && !Number.isNaN(Date.parse(request.start_date));
+            const endDateValid = request.end_date && !Number.isNaN(Date.parse(request.end_date));
             return (
               <motion.div
                 key={request.id}
@@ -64,7 +69,7 @@ export function TimeOffApprovalCard({
                 <div className="flex justify-between items-start mb-2">
                   <div>
                     <span className="text-sm font-medium text-white">
-                      {stylist?.name || `Stylist #${request.stylist_id}`}
+                      {stylistLabel}
                     </span>
                     <span className="text-xs text-amber-400 ml-2 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/30">
                       Pending
@@ -74,11 +79,13 @@ export function TimeOffApprovalCard({
                 <div className="text-xs text-gray-400 mb-2">
                   <span className="flex items-center gap-1">
                     <Calendar className="w-3 h-3" />
-                    {new Date(request.start_date).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                    })}
-                    {request.start_date !== request.end_date && (
+                    {startDateValid
+                      ? new Date(request.start_date).toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                        })
+                      : "—"}
+                    {endDateValid && request.start_date !== request.end_date && (
                       <>
                         {" - "}
                         {new Date(request.end_date).toLocaleDateString("en-US", {

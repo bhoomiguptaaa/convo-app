@@ -20,6 +20,7 @@ export function CallSummariesSection({
   onToggleExpanded,
   onRefresh,
 }: CallSummariesSectionProps) {
+  const safeSummaries = Array.isArray(summaries) ? summaries : [];
   return (
     <div className="mt-6 border-t border-white/5 pt-4">
       <button
@@ -58,10 +59,12 @@ export function CallSummariesSection({
                 Loading call summaries...
               </div>
             )}
-            {!loading && summaries.length === 0 && (
+            {!loading && safeSummaries.length === 0 && (
               <div className="text-xs text-gray-500">No call summaries yet.</div>
             )}
-            {summaries.map((summary) => (
+            {safeSummaries.map((summary) => {
+              const statusNorm = String(summary.booking_status ?? "").toLowerCase();
+              return (
               <motion.div
                 key={summary.id}
                 initial={{ opacity: 0, y: 10 }}
@@ -79,16 +82,16 @@ export function CallSummariesSection({
                   </div>
                   <span
                     className={`text-xs px-2 py-0.5 rounded-full ${
-                      summary.booking_status === "confirmed"
+                      statusNorm === "confirmed"
                         ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                        : summary.booking_status === "follow_up"
+                        : statusNorm === "follow_up"
                         ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30"
                         : "glass border border-white/10 text-gray-400"
                     }`}
                   >
-                    {summary.booking_status === "confirmed"
+                    {statusNorm === "confirmed"
                       ? "✓ Confirmed"
-                      : summary.booking_status === "follow_up"
+                      : statusNorm === "follow_up"
                       ? "⚡ Follow-up"
                       : "Not booked"}
                   </span>
@@ -128,8 +131,9 @@ export function CallSummariesSection({
                   {new Date(summary.created_at).toLocaleString()}
                 </div>
               </motion.div>
-            ))}
-            {summaries.length > 0 && (
+              );
+            })}
+            {safeSummaries.length > 0 && (
               <button
                 onClick={onRefresh}
                 className="text-xs text-[#00d4ff] hover:underline"

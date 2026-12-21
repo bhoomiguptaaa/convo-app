@@ -72,7 +72,30 @@ export function useOwnerPromos(shopSlug?: string) {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
-        const data: OwnerPromo[] = await res.json();
+        const raw: unknown = await res.json();
+        const promoList = Array.isArray(raw)
+          ? raw
+          : raw && typeof raw === "object" && "promos" in raw && Array.isArray((raw as { promos?: unknown[] }).promos)
+            ? (raw as { promos: Record<string, unknown>[] }).promos
+            : [];
+        const data: OwnerPromo[] = promoList.map((item) => {
+          const record = item as Record<string, unknown>;
+          return {
+            id: Number(record.id),
+            shop_id: Number(record.shop_id ?? 0),
+            type: String(record.type ?? record.promo_type ?? "DAILY_PROMO"),
+            trigger_point: String(record.trigger_point ?? "AT_CHAT_START"),
+            service_id: (record.service_id as number | null | undefined) ?? null,
+            discount_type: String(record.discount_type ?? "PERCENT"),
+            discount_value: (record.discount_value as number | null | undefined) ?? null,
+            constraints_json: (record.constraints_json as Record<string, unknown> | null | undefined) ?? null,
+            custom_copy: (record.custom_copy as string | null | undefined) ?? null,
+            start_at_utc: (record.start_at_utc ?? record.starts_at ?? null) as string | null,
+            end_at_utc: (record.end_at_utc ?? record.ends_at ?? null) as string | null,
+            active: Boolean(record.active),
+            priority: Number(record.priority ?? 0),
+          };
+        });
         setPromos(data);
       } else {
         setError("Failed to fetch promotions");
@@ -202,6 +225,8 @@ export function useOwnerPromos(shopSlug?: string) {
 
     const payload = {
       type: draft.type,
+      promo_type: draft.type,
+      trigger_point: draft.trigger_point || "AT_CHAT_START",
       service_id: draft.service_id,
       discount_type: draft.discount_type,
       discount_value: discountValue,

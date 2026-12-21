@@ -102,6 +102,43 @@ type OwnerChatResponse = {
 
 type RightView = "services" | "stylists" | "promos" | "analytics" | "schedule" | "ask";
 
+function unwrapServicesList(raw: unknown): Service[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && "services" in raw && Array.isArray((raw as { services?: unknown[] }).services)
+      ? (raw as { services: unknown[] }).services
+      : [];
+  return list.map((item) => {
+    const record = item as Partial<Service>;
+    return {
+      id: Number(record.id),
+      name: String(record.name ?? ""),
+      duration_minutes: Number(record.duration_minutes ?? 30),
+      price_cents: Number(record.price_cents ?? 0),
+      description: record.description,
+    };
+  });
+}
+
+function unwrapStylistsList(raw: unknown): Stylist[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && "stylists" in raw && Array.isArray((raw as { stylists?: unknown[] }).stylists)
+      ? (raw as { stylists: unknown[] }).stylists
+      : [];
+  return list.map((item) => {
+    const record = item as Partial<Stylist>;
+    return {
+      id: Number(record.id),
+      name: String(record.name ?? ""),
+      work_start: String(record.work_start ?? "09:00").slice(0, 5),
+      work_end: String(record.work_end ?? "17:00").slice(0, 5),
+      specialties: Array.isArray(record.specialties) ? record.specialties : [],
+      time_off_count: Number(record.time_off_count ?? 0),
+    };
+  });
+}
+
 // ──────────────────────────────────────────────────────────
 // Component
 // ──────────────────────────────────────────────────────────
@@ -250,8 +287,8 @@ export default function ShopOwnerDashboard() {
         getServices(slug),
         getStylists(slug),
       ]);
-      setServices(servicesData);
-      setStylists(stylistsData);
+      setServices(unwrapServicesList(servicesData));
+      setStylists(unwrapStylistsList(stylistsData));
     } catch (err) {
       console.error("Failed to load data:", err);
     } finally {
@@ -299,7 +336,7 @@ export default function ShopOwnerDashboard() {
 
   // Fetch PIN statuses when stylists and Clerk session are ready
   useEffect(() => {
-    if (stylists.length > 0 && authLoaded && isSignedIn) {
+    if (Array.isArray(stylists) && stylists.length > 0 && authLoaded && isSignedIn) {
       fetchAllPinStatuses(stylists.map((s) => s.id));
     }
   }, [stylists, authLoaded, isSignedIn, fetchAllPinStatuses]);
@@ -415,10 +452,10 @@ export default function ShopOwnerDashboard() {
 
       // Apply any data updates from response immediately
       if (data.data?.services) {
-        setServices(data.data.services as unknown as Service[]);
+        setServices(unwrapServicesList(data.data.services));
       }
       if (data.data?.stylists) {
-        setStylists(data.data.stylists as unknown as Stylist[]);
+        setStylists(unwrapStylistsList(data.data.stylists));
       }
 
       // Always refresh data after chat action to ensure sync
@@ -466,7 +503,7 @@ export default function ShopOwnerDashboard() {
       if (res.ok) {
         const data = await res.json();
         if (data.data?.services) {
-          setServices(data.data.services as unknown as Service[]);
+          setServices(unwrapServicesList(data.data.services));
         }
         await fetchData();
         setShowAddService(false);
@@ -569,7 +606,7 @@ export default function ShopOwnerDashboard() {
       if (res.ok) {
         const data = await res.json();
         if (data.data?.stylists) {
-          setStylists(data.data.stylists as unknown as Stylist[]);
+          setStylists(unwrapStylistsList(data.data.stylists));
         }
         await fetchData();
         setShowAddStylist(false);
@@ -1703,8 +1740,8 @@ export default function ShopOwnerDashboard() {
                                 {stylist.work_start}–{stylist.work_end}
                               </p>
                               <p className="text-xs text-gray-500 mt-1">
-                                {stylist.specialties.length > 0
-                                  ? stylist.specialties.join(", ")
+                                {(stylist.specialties ?? []).length > 0
+                                  ? (stylist.specialties ?? []).join(", ")
                                   : "No specialties"}
                               </p>
                             </div>
@@ -1777,7 +1814,7 @@ export default function ShopOwnerDashboard() {
                                   )}
                                 {stylistTimeOff.timeOffEntries[stylist.id]?.length ? (
                                   <div className="space-y-2">
-                                    {summarizeTimeOff(stylistTimeOff.timeOffEntries[stylist.id]).map(
+                                    {summarizeTimeOff(stylistTimeOff.timeOffEntries[stylist.id] ?? []).map(
                                       (entry) => (
                                         <div
                                           key={`${stylist.id}-${entry.date}`}

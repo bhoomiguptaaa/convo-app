@@ -552,10 +552,16 @@ class TestClerkJwksCache:
         clerk_auth.clear_jwks_cache()
 
     @staticmethod
-    def _patch_settings(monkeypatch, *, ttl: int = 3600, cooldown: int = 30):
+    def _patch_settings(
+        monkeypatch,
+        *,
+        ttl: int = 3600,
+        cooldown: int = 30,
+        frontend_api: str = "clerk.example.com",
+    ):
         fake_settings = SimpleNamespace(
             clerk_secret_key="sk_test_dummy",
-            clerk_frontend_api="clerk.example.com",
+            clerk_frontend_api=frontend_api,
             clerk_jwks_ttl_seconds=ttl,
             clerk_jwks_refresh_cooldown_seconds=cooldown,
         )
@@ -766,6 +772,26 @@ class TestClerkJwksCache:
         assert clerk_auth._resolve_cooldown_seconds(SimpleNamespace(clerk_jwks_refresh_cooldown_seconds=-5)) == 30
         assert clerk_auth._resolve_cooldown_seconds(SimpleNamespace(clerk_jwks_refresh_cooldown_seconds=99999)) == 3600
         assert clerk_auth._resolve_cooldown_seconds(SimpleNamespace(clerk_jwks_refresh_cooldown_seconds=45)) == 45
+
+    def test_clerk_frontend_api_normalization_strips_scheme_and_trailing_slash(self, monkeypatch):
+        assert (
+            clerk_auth._build_clerk_issuer("https://peaceful-antelope-1054.clerk.accounts.dev/")
+            == "https://peaceful-antelope-1054.clerk.accounts.dev"
+        )
+        assert (
+            clerk_auth._build_clerk_jwks_url("  http://peaceful-antelope-1054.clerk.accounts.dev// ")
+            == "https://peaceful-antelope-1054.clerk.accounts.dev/.well-known/jwks.json"
+        )
+
+        self._patch_settings(
+            monkeypatch,
+            frontend_api="https://clerk.example.com/",
+        )
+        priv, jwk = _generate_rsa_keypair("key-norm")
+        token = _sign_clerk_jwt(priv, kid="key-norm", sub="user_norm")
+        self._install_mock_httpx(monkeypatch, lambda idx, url, hdrs: (200, {"keys": [jwk]}))
+        decoded = clerk_auth.verify_clerk_token(token)
+        assert decoded["sub"] == "user_norm"
 
 
 class TestDeployDatabaseUrlNormalization:

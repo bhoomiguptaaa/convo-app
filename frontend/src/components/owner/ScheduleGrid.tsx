@@ -52,20 +52,30 @@ export function ScheduleGrid({
   onReschedule,
   onCancel,
 }: ScheduleGridProps) {
-  const minWidth = useMemo(() => 140 + (stylists.length || 1) * 180, [stylists]);
+  const safeStylists = useMemo(
+    () => (Array.isArray(stylists) ? stylists : []),
+    [stylists]
+  );
+  const safeBookings = Array.isArray(bookings) ? bookings : [];
+  const safeTimeOff = Array.isArray(timeOff) ? timeOff : [];
+  const minWidth = useMemo(() => 140 + (safeStylists.length || 1) * 180, [safeStylists]);
 
   const timeRange = useMemo(() => {
-    if (stylists.length === 0) {
+    if (safeStylists.length === 0) {
       return { start: 9 * 60, end: 19 * 60 + SLOT_MINUTES };
     }
     const start = Math.min(
-      ...stylists.map((stylist) => parseTimeToMinutes(stylist.work_start))
+      ...safeStylists.map((stylist) =>
+        parseTimeToMinutes(String(stylist.work_start ?? "09:00").slice(0, 5))
+      )
     );
     const end = Math.max(
-      ...stylists.map((stylist) => parseTimeToMinutes(stylist.work_end))
+      ...safeStylists.map((stylist) =>
+        parseTimeToMinutes(String(stylist.work_end ?? "17:00").slice(0, 5))
+      )
     );
     return { start, end: end + SLOT_MINUTES };
-  }, [stylists]);
+  }, [safeStylists]);
 
   const slots = useMemo(() => {
     const items: number[] = [];
@@ -199,7 +209,7 @@ export function ScheduleGrid({
             className="grid border border-white/5 rounded-2xl overflow-hidden bg-[#0a0e1a]"
             style={{
               minWidth,
-              gridTemplateColumns: `140px repeat(${stylists.length || 1}, minmax(180px, 1fr))`,
+              gridTemplateColumns: `140px repeat(${safeStylists.length || 1}, minmax(180px, 1fr))`,
               gridTemplateRows: `48px repeat(${slots.length}, ${ROW_HEIGHT}px)`,
             }}
           >
@@ -211,12 +221,12 @@ export function ScheduleGrid({
               <Clock className="w-3 h-3 mr-1" />
               Time
             </div>
-            {stylists.length === 0 && (
+            {safeStylists.length === 0 && (
               <div className="col-span-1 glass border-b border-white/5 text-xs text-gray-500 flex items-center justify-center">
                 No stylists
               </div>
             )}
-            {stylists.map((stylist, index) => (
+            {safeStylists.map((stylist, index) => (
               <div
                 key={stylist.id}
                 className="glass border-b border-white/5 text-xs font-medium text-white flex items-center justify-center"
@@ -236,21 +246,21 @@ export function ScheduleGrid({
                 >
                   {minutesToTimeLabel(slot)}
                 </div>
-                {stylists.map((stylist, index) => {
-                  const timeOffBlock = timeOff.find(
+                {safeStylists.map((stylist, index) => {
+                  const timeOffBlock = safeTimeOff.find(
                     (block) =>
                       block.stylist_id === stylist.id &&
                       parseTimeToMinutes(block.start_time) <= slot &&
                       parseTimeToMinutes(block.end_time) > slot
                   );
-                  const bookingAtSlot = bookings.some((booking) => {
+                  const bookingAtSlot = safeBookings.some((booking) => {
                     if (booking.stylist_id !== stylist.id) return false;
                     const start = parseTimeToMinutes(booking.start_time);
                     const end = parseTimeToMinutes(booking.end_time);
                     return start <= slot && end > slot;
                   });
-                  const stylistStart = parseTimeToMinutes(stylist.work_start);
-                  const stylistEnd = parseTimeToMinutes(stylist.work_end);
+                  const stylistStart = parseTimeToMinutes(String(stylist.work_start ?? "09:00").slice(0, 5));
+                  const stylistEnd = parseTimeToMinutes(String(stylist.work_end ?? "17:00").slice(0, 5));
                   const isWithinHours = slot >= stylistStart && slot < stylistEnd;
 
                   if (timeOffBlock) {
@@ -301,7 +311,7 @@ export function ScheduleGrid({
                               e.currentTarget.style.backgroundColor = "";
                               const bookingId = e.dataTransfer.getData("text/plain");
                               if (bookingId) {
-                                const booking = bookings.find(
+                                const booking = safeBookings.find(
                                   (b) => b.id === bookingId
                                 );
                                 if (!booking) return;
@@ -329,7 +339,7 @@ export function ScheduleGrid({
             ))}
 
             {/* Booking blocks */}
-            {bookings.map((booking) => {
+            {safeBookings.map((booking) => {
               const startMinutes = parseTimeToMinutes(booking.start_time);
               const endMinutes = parseTimeToMinutes(booking.end_time);
               const rowStart =
@@ -338,11 +348,11 @@ export function ScheduleGrid({
                 1,
                 Math.ceil((endMinutes - startMinutes) / SLOT_MINUTES)
               );
-              const stylistIndex = stylists.findIndex(
+              const stylistIndex = safeStylists.findIndex(
                 (s) => s.id === booking.stylist_id
               );
               if (stylistIndex === -1) return null;
-              const stylist = stylists[stylistIndex];
+              const stylist = safeStylists[stylistIndex];
               const normalizedFilter = styleFilter.trim().toLowerCase();
               const matchesStyle =
                 !normalizedFilter ||

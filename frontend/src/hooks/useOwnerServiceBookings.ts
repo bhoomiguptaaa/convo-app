@@ -51,10 +51,21 @@ export function useOwnerServiceBookings(shopSlug?: string) {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
-        const data: { service_id: number; upcoming_bookings: number }[] = await res.json();
+        const raw: unknown = await res.json();
+        const items = Array.isArray(raw) ? raw : [];
         const counts: Record<number, number> = {};
-        data.forEach((item) => {
-          counts[item.service_id] = item.upcoming_bookings;
+        items.forEach((entry) => {
+          const item = entry as {
+            id?: number;
+            service_id?: number;
+            booking_count?: number;
+            upcoming_bookings?: number;
+          };
+          const serviceId = item.service_id ?? item.id;
+          const bookingCount = item.upcoming_bookings ?? item.booking_count ?? 0;
+          if (typeof serviceId === "number") {
+            counts[serviceId] = Number(bookingCount);
+          }
         });
         setBookingCounts(counts);
         return counts;
@@ -83,7 +94,12 @@ export function useOwnerServiceBookings(shopSlug?: string) {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
-        const data: ServiceBooking[] = await res.json();
+        const raw: unknown = await res.json();
+        const data: ServiceBooking[] = Array.isArray(raw)
+          ? raw
+          : raw && typeof raw === "object" && "bookings" in raw && Array.isArray((raw as { bookings?: ServiceBooking[] }).bookings)
+            ? (raw as { bookings: ServiceBooking[] }).bookings
+            : [];
         setSelectedBookings(data);
         return data;
       } else {

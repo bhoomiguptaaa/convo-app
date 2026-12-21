@@ -51,7 +51,8 @@ export function useOwnerStylistTimeOff(shopSlug?: string) {
         }
       );
       if (res.ok) {
-        const data: OwnerTimeOffEntry[] = await res.json();
+        const raw: unknown = await res.json();
+        const data: OwnerTimeOffEntry[] = Array.isArray(raw) ? raw : [];
         setTimeOffEntries((prev) => ({ ...prev, [stylistId]: data }));
         return data;
       }

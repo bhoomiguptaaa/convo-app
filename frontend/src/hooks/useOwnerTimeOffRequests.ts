@@ -12,6 +12,7 @@ const API_BASE = getApiBase();
 export type TimeOffRequestItem = {
   id: number;
   stylist_id: number;
+  stylist_name?: string;
   start_date: string;
   end_date: string;
   reason: string | null;
@@ -52,7 +53,23 @@ export function useOwnerTimeOffRequests(shopSlug?: string) {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
-        const data: TimeOffRequestItem[] = await res.json();
+        const raw: unknown = await res.json();
+        const list = Array.isArray(raw) ? raw : [];
+        const data: TimeOffRequestItem[] = list.map((entry) => {
+          const item = entry as Record<string, unknown>;
+          return {
+            id: Number(item.id),
+            stylist_id: Number(item.stylist_id),
+            stylist_name: typeof item.stylist_name === "string" ? item.stylist_name : undefined,
+            start_date: String(item.start_date ?? item.start_at_utc ?? ""),
+            end_date: String(item.end_date ?? item.end_at_utc ?? ""),
+            reason: (item.reason as string | null | undefined) ?? null,
+            status: String(item.status ?? "PENDING"),
+            created_at: String(item.created_at ?? item.start_at_utc ?? ""),
+            reviewed_at: (item.reviewed_at as string | null | undefined) ?? null,
+            reviewer: (item.reviewer as string | null | undefined) ?? null,
+          };
+        });
         setRequests(data);
         return data;
       } else {

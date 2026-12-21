@@ -54,7 +54,23 @@ export function useOwnerSchedule(shopSlug?: string) {
         }
       );
       if (res.ok) {
-        const data: OwnerSchedule = await res.json();
+        const raw = (await res.json()) as Partial<OwnerSchedule>;
+        const normalizedStylists = Array.isArray(raw.stylists)
+          ? raw.stylists.map((s) => ({
+              ...s,
+              work_start: String(s.work_start ?? "09:00").slice(0, 5),
+              work_end: String(s.work_end ?? "17:00").slice(0, 5),
+              specialties: Array.isArray(s.specialties) ? s.specialties : [],
+              time_off_count: Number(s.time_off_count ?? 0),
+              active: Boolean(s.active ?? true),
+            }))
+          : [];
+        const data: OwnerSchedule = {
+          date: String(raw.date ?? targetDate),
+          stylists: normalizedStylists,
+          bookings: Array.isArray(raw.bookings) ? raw.bookings : [],
+          time_off: Array.isArray(raw.time_off) ? raw.time_off : [],
+        };
         setSchedule(data);
       } else {
         setError("Failed to fetch schedule");
@@ -141,13 +157,13 @@ export function useOwnerSchedule(shopSlug?: string) {
   }, [date, getEndpoint, fetchSchedule, getAuthToken]);
 
   // Derived state
-  const stylists = useMemo(
-    () => (schedule?.stylists ?? []).sort((a, b) => a.id - b.id),
-    [schedule?.stylists]
-  );
+  const stylists = useMemo(() => {
+    const list = Array.isArray(schedule?.stylists) ? schedule.stylists : [];
+    return [...list].sort((a, b) => a.id - b.id);
+  }, [schedule?.stylists]);
 
-  const bookings = schedule?.bookings ?? [];
-  const timeOff = schedule?.time_off ?? [];
+  const bookings = Array.isArray(schedule?.bookings) ? schedule.bookings : [];
+  const timeOff = Array.isArray(schedule?.time_off) ? schedule.time_off : [];
 
   const minWidth = useMemo(
     () => 140 + (stylists.length || 1) * 180,

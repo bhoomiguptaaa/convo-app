@@ -28,9 +28,10 @@ interface PromosTabProps {
 }
 
 function formatPromoServices(promo: OwnerPromo, services: OwnerService[]) {
+  const safeServices = Array.isArray(services) ? services : [];
   if (promo.type !== "SERVICE_COMBO_PROMO") {
     if (!promo.service_id) return "";
-    const svc = services.find((s) => s.id === promo.service_id);
+    const svc = safeServices.find((s) => s.id === promo.service_id);
     return svc ? `Service: ${svc.name}` : "";
   }
   const comboIds = Array.isArray(promo.constraints_json?.combo_service_ids)
@@ -38,7 +39,7 @@ function formatPromoServices(promo: OwnerPromo, services: OwnerService[]) {
     : [];
   if (comboIds.length !== 2) return "";
   const names = comboIds
-    .map((id) => services.find((svc) => svc.id === id)?.name)
+    .map((id) => safeServices.find((svc) => svc.id === id)?.name)
     .filter(Boolean);
   if (names.length !== 2) return "";
   return `Combo: ${names[0]} + ${names[1]}`;
@@ -54,6 +55,8 @@ export function PromosTab({
   onRemove,
   onSetActionOpenId,
 }: PromosTabProps) {
+  const safePromos = Array.isArray(promos) ? promos : [];
+  const safeServices = Array.isArray(services) ? services : [];
   const handleRemove = async (promoId: number) => {
     const confirmDelete = window.confirm(
       "Are you sure you want to permanently remove this promotion?"
@@ -89,14 +92,14 @@ export function PromosTab({
       </div>
 
       <div className="space-y-3">
-        {promos.length === 0 && (
+        {safePromos.length === 0 && (
           <div className="text-xs text-gray-500 text-center py-8">
             No promotions configured yet.
             <br />
             <span className="text-[#ec4899]">Click &quot;Add&quot; to create one!</span>
           </div>
         )}
-        {promos.map((promo) => (
+        {safePromos.map((promo) => (
           <motion.div
             key={promo.id}
             whileHover={{ scale: 1.01 }}
@@ -123,9 +126,9 @@ export function PromosTab({
                 <p className="text-[11px] text-gray-500 mt-1">
                   {formatPromoWindow(promo)}
                 </p>
-                {formatPromoServices(promo, services) && (
+                {formatPromoServices(promo, safeServices) && (
                   <p className="text-[11px] text-gray-500">
-                    {formatPromoServices(promo, services)}
+                    {formatPromoServices(promo, safeServices)}
                   </p>
                 )}
                 <p className="text-[11px] text-gray-600 mt-1">ID: {promo.id}</p>

@@ -50,6 +50,7 @@ export function PromoWizard({
   onUpdateDraft,
 }: PromoWizardProps) {
   if (!open) return null;
+  const safeServices = Array.isArray(services) ? services : [];
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center overlay px-4">
@@ -193,7 +194,7 @@ export function PromoWizard({
                       className="w-full rounded-xl input-glass px-4 py-2 text-sm bg-transparent"
                     >
                       <option value="" className="bg-[#0f1629]">Primary service</option>
-                      {services.map((svc) => (
+                      {safeServices.map((svc) => (
                         <option key={svc.id} value={svc.id} className="bg-[#0f1629]">
                           {svc.name}
                         </option>
@@ -209,14 +210,14 @@ export function PromoWizard({
                       className="w-full rounded-xl input-glass px-4 py-2 text-sm bg-transparent"
                     >
                       <option value="" className="bg-[#0f1629]">Secondary service</option>
-                      {services.map((svc) => (
+                      {safeServices.map((svc) => (
                         <option key={svc.id} value={svc.id} className="bg-[#0f1629]">
                           {svc.name}
                         </option>
                       ))}
                     </select>
                   </div>
-                  {services.length === 0 && (
+                  {safeServices.length === 0 && (
                     <p className="text-xs text-red-400 mt-2 flex items-center gap-1">
                       <AlertCircle className="w-3 h-3" />
                       Add a service before creating a combo promotion.

@@ -55,7 +55,12 @@ export function useOwnerCallSummaries(shopSlug?: string) {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
-        const data: CallSummary[] = await res.json();
+        const raw: unknown = await res.json();
+        const data: CallSummary[] = Array.isArray(raw)
+          ? raw
+          : raw && typeof raw === "object" && "summaries" in raw && Array.isArray((raw as { summaries?: CallSummary[] }).summaries)
+            ? (raw as { summaries: CallSummary[] }).summaries
+            : [];
         setSummaries(data);
         return data;
       } else {

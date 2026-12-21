@@ -21,6 +21,7 @@ export function ServiceBookingsModal({
   onClose,
 }: ServiceBookingsModalProps) {
   if (!open) return null;
+  const safeBookings = Array.isArray(bookings) ? bookings : [];
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 overlay">
@@ -46,10 +47,10 @@ export function ServiceBookingsModal({
               <div className="spinner mx-auto mb-2" />
               Loading...
             </div>
-          ) : bookings.length === 0 ? (
+          ) : safeBookings.length === 0 ? (
             <div className="text-sm text-gray-500 text-center py-8">No bookings found</div>
           ) : (
-            bookings.map((booking) => {
+            safeBookings.map((booking) => {
               const startDate = new Date(booking.start_time);
               const endDate = new Date(booking.end_time);
               const dateStr = startDate.toLocaleDateString("en-US", {
