@@ -1,8 +1,6 @@
-import hashlib
 import json
 import logging
 import re
-import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
@@ -89,41 +87,28 @@ logger = logging.getLogger(__name__)
 # Employee PIN Authentication
 # ────────────────────────────────────────────────────────────────
 
-# In-memory session store: {token: {"stylist_id": int, "expires_at": datetime}}
-_employee_sessions: dict[str, dict] = {}
-EMPLOYEE_SESSION_TTL_HOURS = 12
+from .employee_auth import (
+    EMPLOYEE_SESSION_TTL_HOURS,
+    create_employee_token,
+    decode_employee_token,
+    hash_pin,
+    needs_pin_rehash,
+    verify_pin,
+)
 
 
-def hash_pin(pin: str) -> str:
-    """Hash a PIN using SHA-256."""
-    return hashlib.sha256(pin.encode()).hexdigest()
+def create_employee_session(stylist_id: int, shop_id: int) -> str:
+    """Create a signed HS256 JWT session token for an employee."""
+    return create_employee_token(stylist_id, shop_id)
 
 
-def verify_pin(pin: str, pin_hash: str) -> bool:
-    """Verify a PIN against its hash."""
-    return hash_pin(pin) == pin_hash
-
-
-def create_employee_session(stylist_id: int) -> str:
-    """Create a new session token for an employee."""
-    token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(timezone.utc) + timedelta(hours=EMPLOYEE_SESSION_TTL_HOURS)
-    _employee_sessions[token] = {
-        "stylist_id": stylist_id,
-        "expires_at": expires_at,
-    }
-    return token
-
-
-def get_employee_from_token(token: str) -> int | None:
-    """Get stylist_id from session token, or None if invalid/expired."""
-    session = _employee_sessions.get(token)
-    if not session:
+def get_employee_from_token(token: str, expected_shop_id: int | None = None) -> int | None:
+    """Verify an employee JWT and return stylist_id, or None if invalid/expired/wrong shop."""
+    decoded = decode_employee_token(token, expected_shop_id=expected_shop_id)
+    if decoded is None:
         return None
-    if datetime.now(timezone.utc) > session["expires_at"]:
-        del _employee_sessions[token]
-        return None
-    return session["stylist_id"]
+    stylist_id, _ = decoded
+    return stylist_id
 
 
 async def require_employee_auth(
@@ -5253,12 +5238,17 @@ async def employee_login(
         raise HTTPException(status_code=404, detail="Stylist not found")
     
     if not stylist.pin_hash:
-        raise HTTPException(status_code=400, detail="PIN not set for this stylist")
+        raise HTTPException(status_code=401, detail="PIN not set for this stylist")
     
     if not verify_pin(req.pin, stylist.pin_hash):
         raise HTTPException(status_code=401, detail="Invalid PIN")
     
-    token = create_employee_session(stylist.id)
+    if needs_pin_rehash(stylist.pin_hash):
+        stylist.pin_hash = hash_pin(req.pin)
+        stylist.pin_set_at_utc = stylist.pin_set_at_utc or datetime.now(timezone.utc)
+        await session.commit()
+    
+    token = create_employee_session(stylist.id, ctx.shop_id)
     
     return EmployeeLoginResponse(
         token=token,
@@ -5279,7 +5269,7 @@ async def get_employee_schedule(
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing or invalid authorization header")
     token = authorization.split(" ", 1)[1]
-    stylist_id = get_employee_from_token(token)
+    stylist_id = get_employee_from_token(token, expected_shop_id=ctx.shop_id)
     if stylist_id is None:
         raise HTTPException(status_code=401, detail="Invalid or expired session token")
     

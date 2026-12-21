@@ -41,6 +41,12 @@ class Settings(BaseSettings):
         alias="PUBLIC_BOOKING_API_KEY",
         description="API key for ChatGPT Custom GPT public booking endpoints"
     )
+    # Employee Portal Signed JWT Secret (HS256)
+    employee_jwt_secret: Optional[str] = Field(
+        default=None,
+        alias="EMPLOYEE_JWT_SECRET",
+        description="HMAC signing secret for employee portal JWTs"
+    )
     # Clerk Authentication (Clerk.com)
     clerk_secret_key: str | None = Field(default=None, alias="CLERK_SECRET_KEY")
     clerk_publishable_key: str | None = Field(default=None, alias="CLERK_PUBLISHABLE_KEY")

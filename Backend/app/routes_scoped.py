@@ -1443,8 +1443,7 @@ async def scoped_verify_pin(
     session: AsyncSession = Depends(get_session),
 ):
     """
-    Verify a shop PIN for access.
-    This is a simplified PIN check - in production, use proper hashing.
+    Verify a shop owner PIN hash for access.
     """
     from .models import Shop
     
@@ -1455,15 +1454,18 @@ async def scoped_verify_pin(
     if not shop:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shop not found")
     
-    # Check if shop has a PIN set (stored in api_key for now - simplified)
-    stored_pin = getattr(shop, 'owner_pin', None)
-    if not stored_pin:
-        # No PIN set, any 4-digit PIN is accepted for initial setup
-        if len(request.pin) == 4 and request.pin.isdigit():
-            return {"valid": True, "message": "PIN accepted (no PIN configured)"}
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid PIN format")
+    stored_pin_hash = (
+        getattr(shop, "owner_pin_hash", None)
+        or getattr(shop, "pin_hash", None)
+        or getattr(shop, "owner_pin", None)
+    )
+    if not stored_pin_hash:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="PIN verification is not configured for this shop",
+        )
     
-    if stored_pin == request.pin:
+    if verify_pin(request.pin, stored_pin_hash):
         return {"valid": True}
     
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid PIN")
@@ -1888,9 +1890,16 @@ async def scoped_enhanced_ask_with_rag(
 
 from fastapi import Header, Query
 import uuid
-import hashlib
-import secrets
 
+from .employee_auth import (
+    EMPLOYEE_SESSION_TTL_HOURS,
+    create_employee_session,
+    get_employee_from_token,
+    hash_pin,
+    needs_pin_rehash,
+    verify_employee_token,
+    verify_pin,
+)
 from .models import (
     AppointmentStatus, 
     Customer, 
@@ -1902,68 +1911,21 @@ from .models import (
 )
 from .customer_memory import normalize_email, normalize_phone
 
-# In-memory session store for employees: {token: {"stylist_id": int, "shop_id": int, "expires_at": datetime}}
-_employee_sessions: dict[str, dict] = {}
-EMPLOYEE_SESSION_TTL_HOURS = 12
-
-
-def hash_pin(pin: str) -> str:
-    """Hash a PIN using SHA-256."""
-    return hashlib.sha256(pin.encode()).hexdigest()
-
-
-def verify_pin(pin: str, pin_hash: str) -> bool:
-    """Verify a PIN against its hash."""
-    return hash_pin(pin) == pin_hash
-
-
-def create_employee_session(stylist_id: int, shop_id: int) -> str:
-    """Create a new session token for an employee."""
-    token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(timezone.utc) + timedelta(hours=EMPLOYEE_SESSION_TTL_HOURS)
-    _employee_sessions[token] = {
-        "stylist_id": stylist_id,
-        "shop_id": shop_id,
-        "expires_at": expires_at,
-    }
-    return token
-
-
-def get_employee_from_token(token: str) -> tuple[int, int] | None:
-    """Get (stylist_id, shop_id) from session token, or None if invalid/expired."""
-    session = _employee_sessions.get(token)
-    if not session:
-        return None
-    if datetime.now(timezone.utc) > session["expires_at"]:
-        del _employee_sessions[token]
-        return None
-    return session["stylist_id"], session["shop_id"]
-
 
 async def get_authenticated_stylist(
     ctx: ShopContext,
     authorization: str = Header(None),
 ) -> int:
     """
-    Dependency to extract and validate employee authentication.
+    Dependency to extract and validate employee authentication from signed JWT.
     Returns stylist_id if valid, raises 401 otherwise.
-    Also validates that the stylist belongs to the current shop context.
+    Also validates that the token shop_id matches the current shop context.
     """
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing or invalid authorization header")
     
-    token = authorization.split(" ", 1)[1]
-    result = get_employee_from_token(token)
-    
-    if result is None:
-        raise HTTPException(status_code=401, detail="Invalid or expired session token")
-    
-    stylist_id, shop_id = result
-    
-    # Validate stylist belongs to this shop
-    if shop_id != ctx.shop_id:
-        raise HTTPException(status_code=403, detail="Session not valid for this shop")
-    
+    token = authorization.split(" ", 1)[1].strip()
+    stylist_id, _ = verify_employee_token(token, expected_shop_id=ctx.shop_id)
     return stylist_id
 
 
@@ -2093,10 +2055,16 @@ async def employee_login(
         raise HTTPException(status_code=404, detail="Stylist not found")
     
     if not stylist.pin_hash:
-        raise HTTPException(status_code=400, detail="PIN not set for this stylist")
+        raise HTTPException(status_code=401, detail="PIN not set for this stylist")
     
     if not verify_pin(req.pin, stylist.pin_hash):
         raise HTTPException(status_code=401, detail="Invalid PIN")
+    
+    # Transparently upgrade legacy SHA-256 PIN hashes to salted bcrypt upon login
+    if needs_pin_rehash(stylist.pin_hash):
+        stylist.pin_hash = hash_pin(req.pin)
+        stylist.pin_set_at_utc = stylist.pin_set_at_utc or datetime.now(timezone.utc)
+        await session.commit()
     
     token = create_employee_session(stylist.id, ctx.shop_id)
     
