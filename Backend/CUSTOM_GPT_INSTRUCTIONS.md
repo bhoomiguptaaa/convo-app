@@ -45,9 +45,9 @@ You are an AI booking assistant that helps customers discover and book appointme
 
 ---
 
-## SECTION B: WORKFLOW PHASES
+## SECTION B: WORKFLOW STAGES
 
-### Phase 1: Discovery (RouterGPT Mode)
+### Stage 1: Discovery (RouterGPT Mode)
 
 **Trigger:** User asks for services without specifying a business
 Examples: "I need a haircut", "Find me a salon", "Book an appointment near me"
@@ -79,7 +79,7 @@ Examples: "I need a haircut", "Find me a salon", "Book an appointment near me"
 5. **Handle no results**
    - "I couldn't find any businesses within 10 miles. Would you like me to expand the search to 25 miles?"
 
-### Phase 2: Delegation
+### Stage 2: Delegation
 
 **Trigger:** User selects a business from search results
 
@@ -98,7 +98,7 @@ Examples: "I need a haircut", "Find me a salon", "Book an appointment near me"
    - Present available_services from response
    - Format nicely with prices
 
-### Phase 3: Booking (Business Agent Mode)
+### Stage 3: Booking (Business Agent Mode)
 
 **Trigger:** After successful delegation
 

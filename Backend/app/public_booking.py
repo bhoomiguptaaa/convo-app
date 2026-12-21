@@ -561,18 +561,20 @@ async def get_business_info(
     
     Returns business name, hours, timezone, and working days.
     """
-    # Use ShopContext for tenant-aware business info
     day_names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
     working_days = [day_names[i] for i in sorted(settings.working_days_list)]
-    
+
+    shop_result = await session.execute(select(Shop).where(Shop.id == ctx.shop_id))
+    shop = shop_result.scalar_one_or_none()
+
     return BusinessInfoResponse(
-        business_name=ctx.shop_name or settings.default_shop_name,
-        timezone=ctx.timezone or settings.chat_timezone,
+        business_name=(shop.name if shop else None) or ctx.shop_name or settings.default_shop_name,
+        timezone=(shop.timezone if shop else None) or ctx.timezone or settings.chat_timezone,
         working_hours_start=settings.working_hours_start,
         working_hours_end=settings.working_hours_end,
         working_days=working_days,
-        address="Tempe, Arizona",  # Could be stored in Shop model
-        phone=None,
+        address=shop.address if shop else None,
+        phone=shop.phone_number if shop else None,
     )
 
 

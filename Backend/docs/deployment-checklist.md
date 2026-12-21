@@ -13,12 +13,9 @@ Complete checklist for deploying RouterGPT to production.
   pg_dump $DATABASE_URL > backup_$(date +%Y%m%d_%H%M%S).sql
   ```
 
-- [ ] **Run all migrations in order**
+- [ ] **Run all migrations in order (`000`–`017`)**
   ```bash
-  psql $DATABASE_URL -f migrations/006_phase3_shop_location.sql
-  psql $DATABASE_URL -f migrations/007_phase3_location_indexes.sql
-  psql $DATABASE_URL -f migrations/008_geocoding_cache.sql
-  psql $DATABASE_URL -f migrations/009_router_analytics.sql
+  for f in migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
   ```
 
 - [ ] **Verify migrations succeeded**
@@ -299,19 +296,17 @@ python scripts/test_routergpt_api.py -v
 psql $DATABASE_URL -c "SELECT slug FROM shops WHERE slug LIKE '%tempe%' OR slug LIKE '%test%';"
 ```
 
-### Step 2: Deploy Code
+### Step 2: Deploy Code (Docker Compose / Render + Vercel)
 
 ```bash
-# Pull latest code on production server
+# Local / self-hosted container stack
 git pull origin main
+docker compose up -d --build backend
 
-# Install/update dependencies
-pip install -r requirements.txt
-
-# Restart application server
-systemctl restart uvicorn  # or your process manager
-# OR
-pm2 restart convo-backend
+# Managed cloud stack (Render + Neon + Vercel)
+# - Push main (or trigger Render deploy from Backend/Dockerfile)
+# - Ensure Neon migrations 000–017 are applied before promoting traffic
+# - Redeploy Vercel frontend if NEXT_PUBLIC_* build vars changed
 ```
 
 ### Step 3: Smoke Test Production
@@ -341,11 +336,8 @@ curl -X POST https://api.yourdomain.com/router/delegate \
 ### Step 5: Monitor Logs
 
 ```bash
-# Watch logs for errors
-tail -f /var/log/uvicorn/error.log
-
-# Check for [ROUTER] and [ANALYTICS] logs
-tail -f /var/log/uvicorn/access.log | grep ROUTER
+# Docker Compose logs (or inspect Render/Vercel live Logs in your dashboard)
+docker compose logs -f backend | grep ROUTER
 ```
 
 ---
@@ -434,8 +426,8 @@ If critical issues discovered:
 git revert HEAD
 git push
 
-# Restart server
-systemctl restart uvicorn
+# Local container stack (managed Render/Vercel auto-deploy on git push)
+docker compose up -d --build backend
 ```
 
 ### Option 2: Database Rollback
@@ -452,12 +444,9 @@ psql $DATABASE_URL -c "DROP TABLE IF EXISTS geocoding_cache CASCADE;"
 psql $DATABASE_URL -c "DROP INDEX IF EXISTS idx_shops_location_category;"
 ```
 
-### Option 3: Feature Toggle
+### Option 3: Application Rollback
 
-```env
-# Disable RouterGPT temporarily
-ENABLE_ROUTER_GPT=false
-```
+Redeploy the previous known-good release commit in Render / Vercel (or rebuild the prior git tag with `docker compose up -d --build`), and keep `AUTO_SEED_DEFAULT_SHOP=false` in production so restarts never recreate default sample data.
 
 ---
 

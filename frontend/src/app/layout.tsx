@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";  // ← ADD THIS LINE
+import "./globals.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,8 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Convo - Cab Services",
-  description: "AI-powered cab booking and management platform",
+  title: "Convo — Multi-Tenant AI Booking Platform",
+  description:
+    "AI receptionist and multi-tenant booking platform for salons, barbershops, and cab services across web chat, voice, WhatsApp, and owner dashboards.",
 };
 
 export default function RootLayout({

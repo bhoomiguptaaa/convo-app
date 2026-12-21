@@ -28,7 +28,7 @@ def mock_shop():
     shop.timezone = "America/Phoenix"
     shop.address = "123 Main St, Tempe, AZ"
     shop.category = "barbershop"
-    shop.phone_number = "+16234048440"
+    shop.phone_number = "+15550100100"
     return shop
 
 
@@ -107,7 +107,7 @@ class TestSearchBusinesses:
         
         # Mock get_shop_primary_phone
         with patch('app.router_gpt.get_shop_primary_phone', new_callable=AsyncMock) as mock_phone:
-            mock_phone.return_value = "+16234048440"
+            mock_phone.return_value = "+15550100100"
             
             response = await search_businesses(
                 query="demo",
@@ -203,7 +203,7 @@ class TestGetBusinessSummary:
         
         with patch('app.router_gpt.get_shop_primary_phone', new_callable=AsyncMock) as mock_phone:
             with patch('app.router_gpt.check_shop_has_voice', new_callable=AsyncMock) as mock_voice:
-                mock_phone.return_value = "+16234048440"
+                mock_phone.return_value = "+15550100100"
                 mock_voice.return_value = True
                 
                 response = await get_business_summary(

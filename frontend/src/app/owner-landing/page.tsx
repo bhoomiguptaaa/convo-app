@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useUser, SignInButton, SignUpButton, UserButton } from "@clerk/nextjs";
@@ -408,10 +409,20 @@ export default function OwnerLandingPage() {
             className="text-center mt-12"
           >
             <p className="text-xs text-gray-600">
-              Need help?{" "}
-              <span className="text-gray-400">
-                Contact support@convo.ai
-              </span>
+              Setting up a new shop?{" "}
+              <Link
+                href="/onboarding"
+                className="text-gray-400 hover:text-white underline underline-offset-2 transition-colors"
+              >
+                Start onboarding
+              </Link>
+              {" · "}
+              <Link
+                href="/"
+                className="text-gray-400 hover:text-white underline underline-offset-2 transition-colors"
+              >
+                Back to Convo home
+              </Link>
             </p>
           </motion.div>
         </div>

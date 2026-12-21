@@ -12,8 +12,8 @@ from .voice import (
 
 
 def run() -> None:
-    assert extract_phone_from_speech("206 790 2033") == "+12067902033"
-    assert extract_phone_from_speech("+1 (623) 404-8440") == "+16234048440"
+    assert extract_phone_from_speech("555 010 0200") == "+15550100200"
+    assert extract_phone_from_speech("+1 (555) 010-0100") == "+15550100100"
 
     tz = ZoneInfo("America/Phoenix")
     tomorrow = datetime.now(tz).date() + timedelta(days=1)

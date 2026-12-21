@@ -1,11 +1,11 @@
 openapi: 3.0.3
 info:
-  title: ConvoAI Booking API
+  title: Convo Booking API
   description: |
-    Public booking API for ConvoAI Services. This API allows customers to book appointments
+    Public booking API for Convo Services. This API allows customers to book appointments
     directly through ChatGPT Custom GPT integration.
     
-    ## RouterGPT: Location-Based Discovery (Phase 3)
+    ## RouterGPT: Location-Based Discovery
     
     RouterGPT enables location-based business discovery and seamless delegation:
     
@@ -36,8 +36,8 @@ info:
     All endpoints require an API key passed in the `X-API-Key` header.
   version: 2.0.0
   contact:
-    name: ConvoAI Support
-    email: support@convoai.com
+    name: Convo Support
+    email: support@example.com
 
 servers:
   - url: https://your-backend-domain.com
@@ -50,7 +50,7 @@ security:
 
 paths:
   # ────────────────────────────────────────────────────────────────
-  # Phase 3: RouterGPT Discovery & Delegation Endpoints
+  # RouterGPT Discovery & Delegation Endpoints
   # ────────────────────────────────────────────────────────────────
   
   /router/search-by-location:
@@ -927,7 +927,7 @@ components:
           description: When booking was created
 
     # ────────────────────────────────────────────────────────────────
-    # Phase 3: RouterGPT Schemas
+    # RouterGPT Schemas
     # ────────────────────────────────────────────────────────────────
 
     LocationSearchRequest:

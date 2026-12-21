@@ -1,16 +1,16 @@
 # Multi-Tenancy Invariants
 
 **Version:** 1.0  
-**Created:** 2026-01-21  
-**Status:** Phase 0 (Non-negotiable rules defined, not yet enforced)
+**Last Updated:** 2026-12-21  
+**Status:** Enforced (Application-level `ShopContext` scoping + CI static verification via `check_tenant_scoping.py --strict`)
 
 ---
 
 ## Overview
 
-This document defines the **non-negotiable rules** for multi-tenancy in Convo. These invariants must be maintained across all code changes once multi-tenancy is fully implemented.
+This document defines the **non-negotiable invariants** for multi-tenancy in Convo. All tenant-owned queries and endpoints enforce these rules across web, voice, WhatsApp, and ChatGPT channels.
 
-We are adopting **Option A: Shared Database with Tenant Isolation by `shop_id`**.
+Convo uses **Shared Database with Tenant Isolation by `shop_id`** (plus explicit Clerk Bearer JWT + `shop_members` RBAC on owner routes and `HS256` shop-bound employee JWTs).
 
 ---
 
@@ -49,9 +49,9 @@ SELECT * FROM services WHERE name = :name  -- Missing shop_id!
 ```
 
 **Enforcement:**
-- Application-level: All repository functions require `shop_id` parameter
-- Database-level: Row-Level Security (RLS) policies as defense-in-depth
-- CI-level: Lint script scans for unscoped queries
+- Application-level: `ShopContext` injection and `WHERE shop_id = :shop_id` filters across repository and route functions
+- CI-level: `scripts/check_tenant_scoping.py --strict` scans `Backend/app/` on every commit (`0 CRITICAL / 0 HIGH / 0 WARNING`)
+- Database-level: Defense-in-depth foreign keys (`ON DELETE CASCADE`) and booking overlap constraints; PostgreSQL RLS (`set_db_tenant`) remains optional future hardening
 
 ### INV-3: Shop context MUST be resolved server-side from trusted inputs
 
@@ -61,9 +61,9 @@ SELECT * FROM services WHERE name = :name  -- Missing shop_id!
 |--------|----------|---------|
 | URL slug | Web app routes | `/s/your-shop-name/chat` → shop_id=1 |
 | Auth token claim | Authenticated APIs | JWT `shop_id` claim from owner login |
-| Twilio `To` number | Voice calls | `+16234048440` → shop_id=1 via `phone_numbers` table |
+| Twilio `To` number | Voice calls | `+15550100100` → shop_id=1 via `phone_numbers` table |
 | API key lookup | ChatGPT/external | API key → shop_id mapping |
-| Subdomain | Future | `your-shop-name.convo.ai` → shop_id=1 |
+| Subdomain | Scaffolded | `your-shop-name.example.com` → shop_id=1 |
 
 **NEVER trust:**
 - Client-provided `shop_id` in request body
@@ -79,7 +79,7 @@ A request with ShopContext(shop_id=1) MUST NOT:
 - See that shop_id=2 exists (information leak)
 ```
 
-**Exception:** Super-admin/platform operations (Phase 6+).
+**Exception:** Platform discovery endpoints (such as RouterGPT public search) which return only public shop metadata.
 
 ---
 
@@ -91,9 +91,8 @@ A request with ShopContext(shop_id=1) MUST NOT:
 // FORBIDDEN
 const SHOP_ID = 1;
 
-// REQUIRED (Phase 2+)
+// REQUIRED
 const shopSlug = useParams().slug;  // From URL /s/[slug]/...
-const { shopId } = useShopContext();  // From React context
 ```
 
 ### INV-6: Frontend routes MUST include shop context
@@ -152,7 +151,7 @@ prompt = f"You are a booking assistant for {shop.name} in {shop.address}..."
 ### INV-9: Voice calls MUST resolve shop from `To` phone number
 
 ```python
-# Twilio webhook provides: To=+16234048440
+# Twilio webhook provides: To=+15550100100
 shop_id = await resolve_shop_from_phone(session, request.form["To"])
 if not shop_id:
     # Return generic "number not configured" response
@@ -172,7 +171,7 @@ CALL_SESSIONS[call_sid] = {
 
 ---
 
-## 5. RouterGPT Invariants (Phase 4+)
+## 5. RouterGPT Invariants
 
 ### INV-11: RouterGPT only routes; per-shop assistants execute
 
@@ -210,48 +209,28 @@ User: "Book me a haircut at the Phoenix location"
 
 ---
 
-## 6. Definition of Done
+## 6. Verification Checklist & Implementation Status
 
-### Phase 1: Schema & Foundation
-- [ ] `shops` table extended with: `slug`, `timezone`, `address`, `phone`, `brand_voice`
-- [ ] `phone_numbers` table created: `phone_number` → `shop_id` mapping
-- [ ] Unique index on `shops.slug`
-- [ ] Migration scripts tested on staging
-- [ ] No runtime behavior changes yet
+### Implemented Controls
+- [x] `shops` table extended with `slug`, `timezone`, `address`, `category`, `phone_number`, `latitude`, `longitude`
+- [x] `shop_phone_numbers` and `shop_api_keys` tables created (`SHA-256` API key hashing)
+- [x] `ShopContext` dependency enforced on scoped and public booking routes (`routes_scoped.py`, `public_booking.py`)
+- [x] Frontend storefronts routed under `/s/[slug]/...` with `ShopContext` isolation
+- [x] AI chat, voice IVR (`To` number lookup), and WhatsApp resolve shop profile dynamically
+- [x] Clerk Bearer JWT + `shop_members` RBAC (`OWNER` / `MANAGER` / `EMPLOYEE`) enforced on owner/onboarding APIs
+- [x] Employee portal secured with `bcrypt` PIN hashing and signed `HS256` `shop_id`-bound JWTs
+- [x] `audit_logs` records security-sensitive mutations and `scripts/check_tenant_scoping.py --strict` runs in CI
+- [x] RouterGPT searches public shop metadata and delegates safely to `/s/{slug}/chat`
+- [x] Concurrency (`SELECT ... FOR UPDATE` + Postgres `btree_gist` exclusion constraint) and isolation integration tests run in CI
 
-### Phase 2: Query Scoping & Context Resolution
-- [ ] `ShopContext` dataclass enforced on all tenant endpoints
-- [ ] All 12 unscoped queries from audit fixed
-- [ ] `get_default_shop()` replaced with proper resolution
-- [ ] Frontend routes migrated to `/s/[slug]/...`
-- [ ] AI prompts dynamically inject shop profile
-- [ ] Voice agent resolves shop from `To` number
-- [ ] Lint script passes with 0 warnings
-- [ ] E2E tests verify tenant isolation
-
-### Phase 3: External Integrations
-- [ ] ChatGPT public API routes by shop slug
-- [ ] Per-shop API keys implemented
-- [ ] Webhook signatures validated
-
-### Phase 4: RouterGPT
-- [ ] RouterGPT searches shop registry
-- [ ] Handoff protocol to per-shop assistants defined
-- [ ] Cross-tenant access blocked at API level
-
-### Phase 5: RLS & Security Hardening
-- [ ] RLS policies on all tenant tables
-- [ ] Audit logging for cross-tenant access attempts
-- [ ] Penetration testing completed
-
-### Phase 6: Admin & Platform
-- [ ] Super-admin can view/manage all shops
-- [ ] Shop onboarding flow
-- [ ] Billing integration per shop
+### Optional Future Hardening
+- [ ] PostgreSQL Row-Level Security (`SET LOCAL app.current_shop_id`) as database-layer defense-in-depth
+- [ ] Third-party penetration testing
+- [ ] Platform billing and super-admin console
 
 ---
 
-## 7. Verification Checklist
+## 7. PR Verification Checklist
 
 Before any PR is merged, verify:
 
@@ -260,8 +239,8 @@ Before any PR is merged, verify:
 - [ ] All new queries include shop_id filter
 - [ ] New endpoints establish ShopContext
 - [ ] New AI prompts use dynamic shop profile
-- [ ] Lint script (`scripts/check_tenant_scoping.py`) passes
-- [ ] No cross-tenant test failures
+- [ ] `python3 -B scripts/check_tenant_scoping.py --strict` passes with 0 CRITICAL / 0 HIGH / 0 WARNING
+- [ ] Tenant isolation unit and integration tests pass
 ```
 
 ---

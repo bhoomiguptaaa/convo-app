@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: ConvoAI Booking API (Development)
+  title: Convo Booking API (Development)
   description: |
-    Public booking API for ConvoAI Services - DEVELOPMENT VERSION.
+    Public booking API for Convo Services - DEVELOPMENT VERSION.
     
     This spec is configured for ngrok tunneling during development.
     Replace {{NGROK_URL}} with your actual ngrok URL before uploading to ChatGPT.
@@ -23,8 +23,8 @@ info:
     as an alternative to specifying date + start_time + stylist_id separately.
   version: 1.0.0-dev
   contact:
-    name: ConvoAI Support
-    email: support@convoai.com
+    name: Convo Support
+    email: support@example.com
 
 servers:
   - url: "https://your-ngrok-domain.ngrok-free.dev"

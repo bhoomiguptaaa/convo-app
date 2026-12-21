@@ -2,7 +2,7 @@
 
 Complete setup instructions for enabling WhatsApp-based cab bookings via Twilio.
 
-## Phase 1: Twilio Setup (5-10 minutes)
+## Step 1: Twilio Setup (5-10 minutes)
 
 ### 1. Access Twilio WhatsApp Sandbox
 
@@ -25,7 +25,7 @@ Complete setup instructions for enabling WhatsApp-based cab bookings via Twilio.
 3. Copy your **Auth Token** (click to reveal)
 4. Copy your **WhatsApp Sandbox Number** from the sandbox page
 
-## Phase 2: Backend Configuration (2 minutes)
+## Step 2: Backend Configuration (2 minutes)
 
 ### 1. Update Environment Variables
 
@@ -54,7 +54,7 @@ Check logs for: `✅ Twilio client initialized successfully`
 
 If you see `⚠️ Twilio credentials not configured`, double-check your `.env` file.
 
-## Phase 3: Webhook Setup with ngrok (5 minutes)
+## Step 3: Webhook Setup with ngrok (5 minutes)
 
 ### 1. Install ngrok (if not already installed)
 
@@ -90,13 +90,13 @@ Forwarding  https://abc123.ngrok.io -> http://localhost:8002
    ```
    
    **Example**:
-   - If your shop slug is `popo`: `https://abc123.ngrok.io/s/popo/webhook/whatsapp`
+   - If your shop slug is `atelier-studio`: `https://abc123.ngrok.io/s/atelier-studio/webhook/whatsapp`
    - If your shop slug is `acme-cabs`: `https://abc123.ngrok.io/s/acme-cabs/webhook/whatsapp`
 
 4. Set **HTTP Method** to `POST`
 5. Click **Save**
 
-## Phase 4: Testing (10 minutes)
+## Step 4: Testing (10 minutes)
 
 ### Test 1: Help Command
 
@@ -150,7 +150,7 @@ I need a ride from downtown Phoenix to the airport tomorrow at 5pm for 3 people
 1. In the dashboard, click **"Accept"** on a WhatsApp booking
 2. Add a driver if you haven't already (use the **"Drivers"** tab)
 3. Assign the driver to the booking
-4. **Future**: Customer will receive WhatsApp notification (Phase 5)
+4. **Notifications**: Customer receives WhatsApp updates when notifications are configured in production.
 
 ## Troubleshooting
 
@@ -230,7 +230,7 @@ Parser looks for:
 - Passengers: `2 people`, `for 3`, `3 passengers`
 - Vehicle: `suv`, `van` (defaults to sedan)
 
-## Next Steps (Phase 5)
+## Optional Production Enhancements
 
 ### 1. Two-Way Confirmation Flow
 

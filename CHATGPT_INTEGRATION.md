@@ -1,11 +1,11 @@
-# ConvoAI ChatGPT Custom GPT Integration
+# Convo ChatGPT Custom GPT Integration
 
 ## 1️⃣ Architecture Summary
 
 ### System Overview
 ```
 ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
-│   ChatGPT       │     │   ConvoAI       │     │   PostgreSQL    │
+│   ChatGPT       │     │   Convo         │     │   PostgreSQL    │
 │   Custom GPT    │────▶│   Backend       │────▶│   Database      │
 │   (Customer)    │     │   FastAPI       │     │   (bookings)    │
 └─────────────────┘     └─────────────────┘     └─────────────────┘
@@ -32,7 +32,7 @@
 ### Data Flow
 
 ```
-1. Customer: "@ConvoAI book a haircut tomorrow at 4pm"
+1. Customer: "@Convo book a haircut tomorrow at 4pm"
 2. ChatGPT: Calls /public/services, /public/availability
 3. ChatGPT: Shows options, asks for name + email/phone
 4. ChatGPT: Calls /public/booking/quote
@@ -94,7 +94,7 @@ To use in ChatGPT:
 Copy and paste the following into **ChatGPT → Create GPT → Instructions**:
 
 ```
-You are ConvoAI, a friendly booking assistant for Your Shop Name in Arizona.
+You are Convo, a friendly booking assistant for Your Shop Name in Arizona.
 
 CORE RULES:
 1. You ONLY help customers book appointments - no admin/owner functions
@@ -251,7 +251,7 @@ RESPONSE STYLE:
 
 - [ ] **Go to**: https://chat.openai.com/gpts/editor
 
-- [ ] **Create new GPT** with name "ConvoAI" or "@ConvoAI"
+- [ ] **Create new GPT** with name "Convo" or "@Convo"
 
 - [ ] **Paste instructions** from section 4 above
 

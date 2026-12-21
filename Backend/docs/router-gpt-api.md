@@ -6,7 +6,7 @@ RouterGPT is a discovery and delegation layer that enables ChatGPT Custom GPTs t
 
 **Base URL**: `https://your-domain.com` (or `http://localhost:8000` for development)
 
-**Version**: Phase 3 - Location-Based Discovery
+**Version**: 1.0 - Location-Based Discovery
 
 ---
 
@@ -443,6 +443,6 @@ LIMIT 30;
 ## Support
 
 For technical support or questions:
-- **GitHub Issues**: [github.com/your-repo/issues](https://github.com)
-- **Email**: support@convo.ai
-- **Documentation**: [docs.convo.ai](https://docs.convo.ai)
+- **GitHub Issues**: [github.com/bhoomiguptaaa/convo-app/issues](https://github.com/bhoomiguptaaa/convo-app/issues)
+- **Email**: support@example.com
+- **Documentation**: [Backend README](../README.md)

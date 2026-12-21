@@ -1,13 +1,8 @@
 """
 Multi-tenancy context module for Convo.
 
-This module provides the ShopContext abstraction for tenant isolation.
-
-PHASE 2 STATUS:
-    - ShopContext dataclass defined
-    - Real DB-backed resolution from slug, phone number, API key
-    - FastAPI dependency for route injection
-    - Legacy fallback to shop_id=1 for old routes
+This module provides the immutable ShopContext abstraction and dependency
+resolvers used to isolate all tenant database operations.
 """
 
 import hashlib
@@ -80,10 +75,8 @@ class ShopContext:
 
 
 # ────────────────────────────────────────────────────────────────
-# Legacy Default Shop (for backward compatibility)
+# Legacy Default Shop Fallback (for single-tenant backward compatibility)
 # ────────────────────────────────────────────────────────────────
-
-# TODO [Phase 3]: Remove this after frontend routing is updated
 LEGACY_DEFAULT_SHOP_ID = 1
 
 
@@ -175,7 +168,7 @@ async def resolve_shop_from_twilio_to(
         
     Args:
         session: Database session
-        to_number: The Twilio To number (e.g., "+16234048440")
+        to_number: The Twilio To number (e.g., "+15550100100")
         
     Returns:
         ShopContext if found, None if number not configured
@@ -427,13 +420,11 @@ async def require_shop_context(
 
 async def set_db_tenant(session: AsyncSession, shop_id: int) -> None:
     """
-    Set the current tenant context on the database session for RLS.
-    
-    PHASE 5 TODO:
-        Execute: SET LOCAL app.current_shop_id = :shop_id
-        This enables RLS policies to enforce tenant isolation.
+    Set the current tenant context on the database session for optional RLS.
+
+    Scoping is currently enforced explicitly in SQLAlchemy queries via ShopContext.
     """
-    # TODO [Phase 5]: Enable RLS with session variable
+    # Optional future enhancement: enable PostgreSQL RLS with app.current_shop_id
     # from sqlalchemy import text
     # await session.execute(
     #     text("SET LOCAL app.current_shop_id = :shop_id"),

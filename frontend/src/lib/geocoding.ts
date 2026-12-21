@@ -31,7 +31,7 @@ export interface GeocodingError {
 // ────────────────────────────────────────────────────────────────
 
 const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-const NOMINATIM_USER_AGENT = 'ConvoAI-Booking/1.0';
+const NOMINATIM_USER_AGENT = 'Convo-Booking/1.0';
 const MAX_RETRIES = 2;
 const RETRY_DELAY_MS = 1000;
 

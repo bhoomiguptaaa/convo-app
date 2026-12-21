@@ -84,7 +84,7 @@ async def init_cab_services(shop_slug: str):
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("Usage: python scripts/init_cab_services.py <shop_slug>")
-        print("Example: python scripts/init_cab_services.py popo")
+        print("Example: python scripts/init_cab_services.py demo-cab")
         sys.exit(1)
     
     shop_slug = sys.argv[1]

@@ -85,7 +85,7 @@ async def seed_data():
                     timezone="America/Phoenix",
                     address="123 Mill Ave, Tempe, AZ 85281",
                     category="Barbershop",
-                    phone_number="+14801234567"
+                    phone_number="+15550123456"
                 )
                 session.add(shop)
                 await session.flush()
@@ -103,12 +103,12 @@ async def seed_data():
                 # Create shop phone number
                 shop_phone = ShopPhoneNumber(
                     shop_id=shop.id,
-                    phone_number="+14801234567",
+                    phone_number="+15550123456",
                     label="Booking Line",
                     is_primary=True
                 )
                 session.add(shop_phone)
-                print(f"✅ Created phone number: +14801234567")
+                print(f"✅ Created phone number: +15550123456")
                 
                 # Create services
                 service_mens_cut = Service(
@@ -146,7 +146,7 @@ async def seed_data():
             print("\n📊 Database contains:")
             print(f"   - Shop: {shop.name} (slug: {shop.slug})")
             print(f"   - Shop ID: {shop.id}")
-            print(f"   - Phone: +14801234567")
+            print(f"   - Phone: +15550123456")
             print(f"   - Services: 2 (Men's Haircut, Beard Trim)")
             print(f"   - Stylists: 1 (Alex)")
             print("\n🔍 Verify in pgAdmin:")

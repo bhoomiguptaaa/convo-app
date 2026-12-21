@@ -79,7 +79,7 @@ async def geocode_with_nominatim(address: str) -> tuple[float | None, float | No
         "limit": 1,
     }
     headers = {
-        "User-Agent": "Convo-BookingApp/1.0 (contact@convo.ai)",  # Required by Nominatim
+        "User-Agent": "Convo-BookingApp/1.0 (contact@example.com)",  # Required by Nominatim
     }
     
     try:

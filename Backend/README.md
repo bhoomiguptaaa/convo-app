@@ -115,7 +115,7 @@ This is the recommended mode for:
 - Migrations to new databases (e.g., Neon)
 - Testing non-vector features
 
-### Enabling Embeddings (Phase 8)
+### Enabling Embeddings (Optional)
 
 To enable vector search:
 

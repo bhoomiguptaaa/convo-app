@@ -1,17 +1,7 @@
 """
 Shop Registry API for multi-tenancy.
 
-This module provides the /registry/* endpoints for shop lookup and resolution.
-
-PHASE 2 STATUS:
-    - GET /registry/resolve queries actual shops table by slug
-    - Returns real shop metadata
-    - Currently public (no auth required)
-    
-PHASE 6 TODO:
-    - Add rate limiting
-    - Consider auth for sensitive operations
-    - Add shop search endpoint for RouterGPT
+This module provides the /registry/* endpoints for shop discovery and slug resolution.
 """
 
 from typing import Optional
@@ -104,8 +94,6 @@ class ShopListItem(BaseModel):
     description="""
     Get a list of all available shops.
     Used by employee portal for shop selection.
-    
-    **PHASE 6 STATUS:** Returns all active shops.
     """,
 )
 async def list_shops(
@@ -135,14 +123,8 @@ async def list_shops(
     summary="Resolve shop by slug",
     description="""
     Resolve a shop's ID and metadata from its URL slug.
-    
-    **PHASE 2 STATUS:** Queries actual shops table by slug.
-    Returns found=False if slug not found.
-    
-    **PHASE 6 TODO:**
-    - Add rate limiting
-    - Consider auth requirements
-    - Cache results for performance
+
+    Returns found=False if the slug is not registered.
     """,
 )
 async def resolve_shop(
@@ -155,11 +137,7 @@ async def resolve_shop(
     ),
     session: AsyncSession = Depends(get_session),
 ) -> ShopResolveResponse:
-    """
-    Resolve a shop by its URL slug.
-    
-    Phase 2: Queries shops table.
-    """
+    """Resolve a shop by its URL slug."""
     result = await session.execute(
         select(Shop).where(Shop.slug == slug)
     )
@@ -187,23 +165,13 @@ async def resolve_shop(
     summary="Get public shop info",
     description="""
     Get public information about a shop (for RouterGPT search results).
-    
-    **PHASE 2 STATUS:** Returns real shop data from database.
-    
-    **PHASE 4 TODO:**
-    - Include services summary for search
-    - Support search endpoint for RouterGPT
     """,
 )
 async def get_shop_public_info(
     slug: str,
     session: AsyncSession = Depends(get_session),
 ) -> ShopPublicInfo:
-    """
-    Get public shop information by slug.
-    
-    Phase 2: Returns real shop data.
-    """
+    """Get public shop information by slug."""
     result = await session.execute(
         select(Shop).where(Shop.slug == slug)
     )

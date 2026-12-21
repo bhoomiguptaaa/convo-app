@@ -1,21 +1,21 @@
 openapi: 3.1.0
 info:
-  title: ConvoAI Booking API (RouterGPT Multi-Shop)
+  title: Convo Booking API (RouterGPT Multi-Shop)
   description: |
-    Public booking API for ConvoAI Services - RouterGPT Multi-Shop Architecture.
+    Public booking API for Convo Services - RouterGPT Multi-Shop Architecture.
     This API allows customers to discover and book appointments across multiple locations.
     
     ## RouterGPT: Location-Based Discovery
     
-    **Two-Phase Flow:**
+    **Two-Stage Flow:**
     
-    ### Phase 1: Discovery
+    ### Stage 1: Discovery
     1. Customer shares location → `POST /router/search-by-location`
     2. Present top 3 nearest shops
     3. Customer selects shop → `POST /router/delegate`
     4. Receive session_id and welcome message
     
-    ### Phase 2: Booking
+    ### Stage 2: Booking
     1. Show services → `GET /s/{slug}/public/services`
     2. Check availability → `GET /s/{slug}/public/availability`
     3. Create quote → `POST /s/{slug}/public/booking/quote`
@@ -31,8 +31,8 @@ info:
     - Use shop slug from search results in scoped endpoints
   version: 3.0.0
   contact:
-    name: ConvoAI Support
-    email: support@convoai.com
+    name: Convo Support
+    email: support@example.com
 
 servers:
   - url: http://localhost:8000
@@ -42,7 +42,7 @@ servers:
 
 paths:
   # ═══════════════════════════════════════════════════════════════
-  # PHASE 1: RouterGPT Discovery Endpoints
+  # STAGE 1: RouterGPT Discovery Endpoints
   # ═══════════════════════════════════════════════════════════════
   
   /router/search-by-location:
@@ -244,7 +244,7 @@ paths:
                     example: "Shop not found"
 
   # ═══════════════════════════════════════════════════════════════
-  # PHASE 2: Shop-Scoped Booking Endpoints
+  # STAGE 2: Shop-Scoped Booking Endpoints
   # ═══════════════════════════════════════════════════════════════
 
   /s/{slug}/public/business:

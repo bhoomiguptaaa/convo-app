@@ -113,7 +113,7 @@ async def get_current_user_id(
         User ID string (Clerk user ID like "user_2abc123...")
     
     Example:
-        curl -H "Authorization: Bearer eyJhbGciOiJSUzI1NiJ..." http://api.convo.com/...
+        curl -H "Authorization: Bearer eyJhbGciOiJSUzI1NiJ..." https://api.example.com/...
     """
     if not authorization:
         logger.warning("Auth failed: Missing Authorization header")

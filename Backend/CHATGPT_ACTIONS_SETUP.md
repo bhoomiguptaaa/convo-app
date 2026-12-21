@@ -1,10 +1,10 @@
 # ChatGPT Actions Setup Guide
 
-This guide walks you through setting up and testing the ConvoAI ChatGPT Custom GPT integration for customer booking.
+This guide walks you through setting up and testing the Convo ChatGPT Custom GPT integration for customer booking.
 
 ## Overview
 
-The integration allows customers to book appointments directly through ChatGPT by mentioning @ConvoAI (or your custom GPT name). The system uses a **quote → confirm** flow to prevent hallucinated bookings.
+The integration allows customers to book appointments directly through ChatGPT by mentioning @Convo (or your custom GPT name). The system uses a **quote → confirm** flow to prevent hallucinated bookings.
 
 ### Flow Summary
 1. Customer asks ChatGPT to book an appointment
@@ -183,7 +183,7 @@ curl -X POST "${NGROK_URL}/public/booking/confirm" \
 In the **Instructions** field, paste:
 
 ```
-You are ConvoAI, a booking assistant for Your Shop Name.
+You are Convo, a booking assistant for Your Shop Name.
 
 ## Your Role
 - Help customers book haircuts, beard trims, and styling services

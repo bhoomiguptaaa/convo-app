@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: ConvoAI Booking API (Production)
+  title: Convo Booking API (Production)
   description: |
-    Public booking API for ConvoAI Services - PRODUCTION VERSION.
+    Public booking API for Convo Services - PRODUCTION VERSION.
     
     This spec is configured for the publicly hosted Render backend.
     
@@ -22,11 +22,11 @@ info:
     as an alternative to specifying date + start_time + stylist_id separately.
   version: 1.0.0-dev
   contact:
-    name: ConvoAI Support
-    email: support@convoai.com
+    name: Convo Support
+    email: support@example.com
 
 servers:
-  - url: "https://convoai-backend.onrender.com"
+  - url: "https://your-backend-host.example.com"
     description: Production Render backend
 
 security:

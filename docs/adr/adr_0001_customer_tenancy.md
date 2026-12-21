@@ -1,9 +1,9 @@
 # ADR-0001: Customer Tenancy Model
 
-**Status:** Accepted  
+**Status:** Accepted & Implemented  
 **Date:** 2026-01-21  
-**Decision Makers:** Backend Team  
-**Context:** Phase 1 Multi-Tenancy Database Foundation
+**Decision Makers:** Engineering  
+**Context:** Multi-Tenancy Database Foundation
 
 ---
 
@@ -50,14 +50,13 @@ Related tables:
 
 ## Decision
 
-### Chosen: **Option A - Customers Remain Global, Add Shop Profiles**
+### Chosen: **Option B - Global Customers + Shop Profiles**
 
-We will adopt a **hybrid model**:
+We adopted a **hybrid model**:
 
 1. **`customers` table stays global** - email remains unique across all shops
-2. **New `customer_shop_profiles` table** - per-shop preferences and stats
-3. **Migrate existing stats/preferences** to be shop-scoped in profiles
-4. **Keep `customer_booking_stats` temporarily** - deprecate in Phase 3
+2. **`customer_shop_profiles` table** - stores per-shop preferences, visit counts, spend, and no-show metrics
+3. **`customer_booking_stats` retained temporarily** for backward compatibility with older single-shop readers until fully retired
 
 ### Rationale
 
@@ -78,39 +77,26 @@ We will adopt a **hybrid model**:
 
 ---
 
-## Implementation Plan
+## Implementation Stages
 
-### Phase 1 (This Phase) - Foundation Only
+### 1. Schema Foundation
 
-**DO:**
-- Create `customer_shop_profiles` table with:
-  - `customer_id` FK
-  - `shop_id` FK
-  - `preferred_stylist_id` (moved from customers)
-  - `total_bookings`, `total_spend_cents`, `last_booking_at`
-  - `no_show_count`
-  - Composite PK or unique constraint on (customer_id, shop_id)
+- Added `customer_shop_profiles` with:
+  - `customer_id` FK and `shop_id` FK
+  - Shop-scoped `preferred_stylist_id`, `total_bookings`, `total_spend_cents`, `last_booking_at`, and `no_show_count`
+  - Unique constraint on `(customer_id, shop_id)`
+- Kept `customers` global without adding `shop_id`
+- Kept legacy `customer_booking_stats` intact during rollout and backfilled `customer_shop_profiles` for existing tenants
 
-- Keep `customers` table unchanged (no shop_id added)
-- Keep `customer_booking_stats` for now (deprecated, to be removed Phase 3)
-- Backfill existing data to `customer_shop_profiles` for shop_id=1
+### 2. Service & Memory Integration
 
-**DO NOT:**
-- Change customer lookup code (Phase 2)
-- Remove customer_booking_stats (Phase 3)
-- Add shop_id to customers table (never needed)
+- Updated `customer_memory.py` to read and update shop-scoped `customer_shop_profiles` when `shop_id` is passed
+- Scoped `chat.py`, `voice.py`, and booking confirmation flows by resolved `ShopContext`
 
-### Phase 2 - Code Migration
+### 3. Legacy Cleanup (Deferred)
 
-- Update `customer_memory.py` to write to `customer_shop_profiles`
-- Update stats/preference queries to use shop context
-- Deprecate direct access to `customer_booking_stats`
-
-### Phase 3 - Cleanup
-
-- Drop `customer_booking_stats` table after data verified in profiles
-- Remove `preferred_stylist_id` from `customers` (now in profiles)
-- Remove `average_spend_cents`, `no_show_count` from `customers` (in profiles)
+- Drop `customer_booking_stats` once all legacy callers are removed
+- Retire redundant global stat/preference columns (`preferred_stylist_id`, `average_spend_cents`, `no_show_count`) from `customers`
 
 ---
 
@@ -147,7 +133,7 @@ CREATE INDEX idx_customer_shop_profiles_customer ON customer_shop_profiles(custo
 ### Migration Strategy
 
 ```sql
--- Step 1: Create table (Phase 1)
+-- Step 1: Create table (`002_phase1_multitenancy.sql`)
 -- Step 2: Backfill for existing shop_id=1
 INSERT INTO customer_shop_profiles (customer_id, shop_id, preferred_stylist_id, 
     total_bookings, total_spend_cents, last_booking_at, no_show_count)
@@ -168,22 +154,18 @@ ON CONFLICT (customer_id, shop_id) DO NOTHING;
 
 ## Impacts
 
-### Tables Affected
-- `customers` - NO CHANGE (stays global)
-- `customer_booking_stats` - DEPRECATED (keep for now, remove Phase 3)
-- `customer_stylist_preferences` - Keep as-is (stylist already shop-scoped via FK)
-- `customer_service_preferences` - Keep as-is (service already shop-scoped via FK)
+### Tables Modeled
+- `customers` - Global identity record (email/phone)
+- `customer_shop_profiles` - Active per-shop stats and preferences
+- `customer_booking_stats` - Deprecated legacy global stats table (pending future drop)
+- `customer_stylist_preferences` - Per-shop (`shop_id` + `stylist_id` FK)
+- `customer_service_preferences` - Per-shop (`shop_id` + `service_id` FK)
 
-### Code Paths Affected (Phase 2)
-- `customer_memory.py` - Write to profiles, read from profiles for shop context
-- `chat.py` - Use shop-scoped customer context
-- `voice.py` - Use shop-scoped customer context
-- Booking confirmation flows - Update correct shop profile
-
-### No Impact (Phase 1)
-- All existing queries continue to work
-- `get_customer_by_email/phone` still returns global customer
-- Stats still aggregated in `customer_booking_stats` (until Phase 2 code changes)
+### Integrated Code Paths
+- `customer_memory.py` - Reads and writes `customer_shop_profiles` per `shop_id`
+- `chat.py` / `routes_scoped.py` - Uses shop-scoped customer context
+- `voice.py` - Uses shop-scoped customer context
+- Booking confirmation flows - Updates shop-specific customer profile metrics
 
 ---
 
@@ -193,7 +175,7 @@ ON CONFLICT (customer_id, shop_id) DO NOTHING;
 |------|------------|
 | Orphaned profile rows | ON DELETE CASCADE on both FKs |
 | Preferred stylist cross-shop | FK to stylists validates shop match at insert |
-| Duplicate stats during transition | Phase 2 code writes to both, Phase 3 removes old |
+| Duplicate stats during transition | Both tables updated until legacy `customer_booking_stats` is retired |
 | Query performance | Indexes on (shop_id), (customer_id), unique on (customer_id, shop_id) |
 
 ---
@@ -224,7 +206,7 @@ Create separate tables for every shop-specific attribute.
 **Cons:**
 - Over-engineering for current scale
 - Many joins for simple queries
-- Phase 1 scope explosion
+- Excessive join overhead for basic schema operations
 
 ---
 
@@ -236,8 +218,8 @@ This gives us:
 1. ✅ Clean tenant isolation for shop-specific data
 2. ✅ Minimal disruption to existing code paths
 3. ✅ Future-proof for cross-shop customer recognition
-4. ✅ Incremental migration (Phase 1 adds table, Phase 2 uses it, Phase 3 cleans up)
+4. Incremental rollout: added table cleanly before migrating code paths and deferring breaking column drops
 
 ---
 
-*Last Updated: 2026-01-21 - Phase 1 Planning*
+*Last Updated: 2026-12-21*

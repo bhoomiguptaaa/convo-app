@@ -20,8 +20,8 @@ Complete guide for setting up RouterGPT in your local development environment.
 ### 1.1 Clone Repository
 
 ```bash
-git clone https://github.com/your-org/convo.git
-cd convo/Backend
+git clone https://github.com/bhoomiguptaaa/convo-app.git
+cd convo-app/Backend
 ```
 
 ### 1.2 Create Virtual Environment

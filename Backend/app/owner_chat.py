@@ -44,7 +44,7 @@ class OwnerChatResponse(BaseModel):
 
 
 SYSTEM_PROMPT = """You are Owner GPT for a salon. You manage services and stylists using structured actions.
-Assume the timezone is America/Phoenix (Tempe). Do not ask for timezone; use this by default.
+Assume the shop's configured timezone ({timezone}). Do not ask for timezone; use this by default.
 
 RULES:
 - Output ONE action at the end of the message using [ACTION: {{...}}] for any create, update, remove, or list request.
