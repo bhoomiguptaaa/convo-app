@@ -3,28 +3,29 @@
 FastAPI + Postgres backend for the booking MVP. Endpoints match the frontend expectations at `http://localhost:8000`.
 
 ## Setup
-1) Start Postgres (Docker):
+1) Start Postgres with pgvector (Docker, from the repo root):
 ```bash
-docker compose up -d
+docker compose up -d db
 ```
 Postgres will be available at `localhost:55432` based on `docker-compose.yml`.
 
 2) Create a virtualenv and install deps:
 ```bash
+cd Backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
-pip install -r Backend/requirements.txt
+pip install -r requirements.txt
 ```
 
 3) Configure environment:
 ```bash
-cp Backend/.env.example Backend/.env  # adjust if needed
+cp .env.example .env  # adjust if needed
 ```
 
-4) Run the server:
+4) Run the server (from `Backend/`):
 ```bash
-uvicorn Backend.app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8000
 ```
 
 Visit docs: http://localhost:8000/docs
@@ -79,9 +80,9 @@ Env vars:
 - `CLOUDINARY_API_KEY` (optional for unsigned uploads)
 
 ## Twilio Voice (Local)
-1) Run the backend:
+1) Run the backend (from `Backend/`):
 ```bash
-uvicorn Backend.app.main:app --host 0.0.0.0 --port 8000 --reload
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 2) Start ngrok:
@@ -128,12 +129,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 export ENABLE_EMBEDDINGS=true
 ```
 
-3) Install the Python pgvector package:
-```bash
-pip install pgvector
-```
-
-4) Restart the app - `embedded_chunks` table will be auto-created
+3) Restart the app (`pgvector` is included in `requirements.txt`) - `embedded_chunks` table will be auto-created
 
 When enabled:
 - Call transcripts are automatically chunked and embedded

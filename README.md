@@ -228,7 +228,7 @@ frontend/
 | Dimension | Count |
 |---|---|
 | Python modules | **42** |
-| Backend LOC | **~27,600** |
+| Backend LOC | **~28,000** |
 | API endpoints | **137** (unique routes) |
 | Database tables | **28** (25 core ORM + `embedded_chunks`, `geocoding_cache`, `schema_migrations`) |
 | DB migrations (raw SQL) | **17** (`000`–`016`) |

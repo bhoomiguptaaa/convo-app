@@ -46,7 +46,7 @@ jobs:
         env:
           DATABASE_URL: postgresql+asyncpg://localhost:5432/convo_test
           OPENAI_API_KEY: ci-placeholder-key
-          EMBEDDINGS_ENABLED: "false"
+          ENABLE_EMBEDDINGS: "false"
         run: |
           pytest -v \
             tests/test_cab_distance.py \
@@ -144,7 +144,7 @@ jobs:
         env:
           DATABASE_URL: postgresql+asyncpg://convo:convo@localhost:5432/convo_test
           OPENAI_API_KEY: ci-placeholder-key
-          EMBEDDINGS_ENABLED: "false"
+          ENABLE_EMBEDDINGS: "false"
         run: |
           pytest -v \
             tests/test_phase6_onboarding.py \
