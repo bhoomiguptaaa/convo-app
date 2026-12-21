@@ -9,7 +9,7 @@
 Chat · Voice · WhatsApp · ChatGPT Plugin · Owner Dashboard
 
 [![CI](https://github.com/bhoomiguptaaa/convo-app/actions/workflows/ci.yml/badge.svg)](https://github.com/bhoomiguptaaa/convo-app/actions/workflows/ci.yml)
-![Unit Coverage](https://img.shields.io/badge/unit%20coverage-39%25-blue)
+![Unit Coverage](https://img.shields.io/badge/unit%20coverage-44%25-blue)
 [![Ruff](https://img.shields.io/badge/Ruff-0%20errors-D7FF64?logo=ruff&logoColor=000000)](https://docs.astral.sh/ruff/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -126,7 +126,13 @@ Every request resolves to a single `ShopContext` dataclass (frozen / immutable) 
 - **Employee portal auth:** salted `bcrypt` PIN hashing (`employee_auth.py`) + `HS256` signed JWTs bound to `shop_id` (with transparent SHA-256 upgrade on login)
 - **Fail-closed gates:** Twilio HMAC signature verification enabled by default, mandatory `X-API-Key` header verification on public booking routes, rate-limited (`<= 5 MB` chunk-bounded, magic-byte-validated) style-image uploads, and HTML-escaped email templates with CRLF header protection
 
-**Audit & Static Verification:** `audit_logs` table records actor, action, target, and JSON metadata for every significant mutation. Both `ruff check --config Backend/pyproject.toml` (`0` errors across `Backend/app`, `Backend/tests`, and `scripts`) and `python3 -B scripts/check_tenant_scoping.py --strict` (`0 CRITICAL / 0 HIGH / 0 WARNING`) pass in CI, `pytest --cov=app` enforces unit coverage (`39%` overall across `app/`), and Next.js 16 route protection runs via `frontend/src/proxy.ts` with `0` TypeScript errors and `0` ESLint errors/warnings (`npm run lint -- --max-warnings=0`).
+**Audit & Static Verification:** `audit_logs` table records actor, action, target, and JSON metadata for every significant mutation. Both `ruff check --config Backend/pyproject.toml` (`0` errors across `Backend/app`, `Backend/tests`, and `scripts`) and `python3 -B scripts/check_tenant_scoping.py --strict` (`0 CRITICAL / 0 HIGH / 0 WARNING`) pass in CI, `pytest --cov=app` verifies unit coverage (`44%` overall across `app/`), and Next.js 16 route protection runs via `frontend/src/proxy.ts` with `0` TypeScript errors and `0` ESLint errors/warnings (`npm run lint -- --max-warnings=0`).
+
+### Concurrency, Performance & Auth Caching
+
+- **Double-booking prevention:** `SELECT ... FOR UPDATE` stylist row locking (`booking_locking.py`) paired with a Postgres `btree_gist` partial exclusion constraint (`017_prevent_double_booking.sql`, `no_overlapping_active_bookings` on half-open `tstzrange(..., '[)')` for `HOLD`/`CONFIRMED`) maps SQLSTATE `23P01` cleanly to `409 Conflict` and is proven by `5`-way concurrent `asyncio.gather` Postgres tests in CI.
+- **N+1 query elimination:** Batched `IN (...)` queries and `OUTERJOIN` lookups replace per-row loops across availability and booking lookup/schedule paths (`61 → 1`, `22 → 4`, `25 → 5`, `21 → 1` DB round-trips), enforced by `O(1)` query-count regression tests in `test_phase7_performance.py`.
+- **Resilient JWKS caching:** `clerk_auth.py` caches Clerk public keys using a monotonic TTL (`3600s` default) with `threading.Lock` single-flight refreshes and cooldown-gated `kid`-miss rotation (`30s` default), isolating malformed payloads and upstream errors from poisoning cached keys.
 
 ---
 
@@ -143,7 +149,7 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 | **Gender-aware fuzzy service matching** | `SequenceMatcher` alone matches "haircut" to both Men's and Women's — added a keyword-priority override layer. |
 | **Event-driven promo trigger system** | 5 lifecycle trigger points (`AT_CHAT_START`, `AFTER_EMAIL_CAPTURE`, etc.) with daily impression dedup via `(identity_key, day_bucket)` composite key. Same user same day never sees the same promo twice. |
 | **Async all the way down** | `asyncpg` + `AsyncSQLAlchemy` + `AsyncOpenAI` + `httpx`. No blocking calls in the hot path — handles concurrent voice + chat + webhooks without thread contention. |
-| **Raw SQL migrations over ORM migrations** | 17 progressive SQL files (`000`–`016`). More transparent, easier to review, avoids Alembic footguns in early-stage product. |
+| **Raw SQL migrations over ORM migrations** | 18 progressive SQL files (`000`–`017`). More transparent, easier to review, avoids Alembic footguns in early-stage product. |
 
 ---
 
@@ -167,7 +173,7 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 | HTTP client | httpx (async) | 0.27.2 |
 | Email | Resend API | — |
 | Geocoding | Google Maps API + DB cache | — |
-| Testing & Coverage | pytest + pytest-asyncio + pytest-cov (15 suites: 198 unit tests at 39% `app/` coverage + 50 CI DB integration tests) | 7.1.0 (cov) |
+| Testing & Coverage | pytest + pytest-asyncio + pytest-cov (17 suites: 221 unit tests at 44% `app/` coverage + 55 CI DB integration tests) | 7.1.0 (cov) |
 | Linting & Static QA | Ruff (`ruff check --config Backend/pyproject.toml`) + `check_tenant_scoping.py --strict` | 0.17.8 (Ruff) |
 
 ### Frontend
@@ -183,7 +189,7 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 
 ### Infrastructure
 
-- GitHub Actions 4-job CI (`.github/workflows/ci.yml`): Ruff lint (`0` errors across `Backend/app`, `Backend/tests`, and `scripts`), `check_tenant_scoping.py --strict`, and 198 unit tests with `pytest-cov` (`39%` statement coverage); `pgvector/pgvector:pg16` migrations (`000`–`016`) + 50 integration tests; frontend `tsc --noEmit` + `npm run lint -- --max-warnings=0` + Next.js build; and Docker Compose build
+- GitHub Actions 4-job CI (`.github/workflows/ci.yml`): Ruff lint (`0` errors across `Backend/app`, `Backend/tests`, and `scripts`), `check_tenant_scoping.py --strict`, and 221 unit tests with `pytest-cov` (`44%` statement coverage); `pgvector/pgvector:pg16` migrations (`000`–`017`) + 55 integration tests; frontend `tsc --noEmit` + `npm run lint -- --max-warnings=0` + Next.js build; and Docker Compose build
 - Docker Compose (`pgvector/pgvector:pg16`, FastAPI backend, Next.js frontend)
 - Vercel-compatible Next.js frontend
 - 12-factor env config via Pydantic Settings
@@ -195,11 +201,12 @@ These are the design decisions that separate Convo from a generic "AI chatbot" p
 
 ```
 Backend/
-├── app/                           ← 43 Python modules (flat package layout)
+├── app/                           ← 44 Python modules (47 incl. `__init__.py`)
 │   ├── main.py                    ← 53 global & router routes (health, webhooks, onboarding, RouterGPT)
 │   ├── routes_scoped.py           ← 71 tenant-scoped routes under /s/{slug}/... (incl. public_booking.py)
 │   ├── core/                      ← Settings, async DB engine, request context, response helpers
 │   ├── tenancy/                   ← ShopContext + 5 resolution strategies
+│   ├── booking_locking.py         ← Stylist FOR UPDATE locking & SQLSTATE 23P01 409 handling
 │   ├── employee_auth.py           ← Salted bcrypt PIN hashing & HS256 employee JWTs
 │   ├── models.py / cab_models.py / vector_models.py
 │   ├── chat.py                    ← Customer chat
@@ -212,8 +219,8 @@ Backend/
 │   ├── cab_booking.py             ← Cab vertical
 │   ├── whatsapp.py                ← WhatsApp dispatch
 │   └── ...
-├── migrations/                    ← 17 SQL migrations (000_init.sql–016_booking_cancel_and_cab_cancelled_fields.sql), 28 tables
-└── tests/                         ← 15 test_*.py suites (198 DB-free unit tests at 39% app coverage + 50 Postgres/pgvector CI tests)
+├── migrations/                    ← 18 SQL migrations (000_init.sql–017_prevent_double_booking.sql), 28 tables
+└── tests/                         ← 17 test_*.py suites (221 DB-free unit tests at 44% app coverage + 55 Postgres/pgvector CI tests)
 
 frontend/
 ├── src/
@@ -232,11 +239,11 @@ frontend/
 
 | Dimension | Count |
 |---|---|
-| Python modules | **43** (`46` incl. `__init__.py`) |
-| Backend LOC | **27,689** (`Backend/app/` non-`__init__` modules) |
+| Python modules | **44** (`47` incl. `__init__.py`) |
+| Backend LOC | **27,970** (`Backend/app/` non-`__init__` modules; `28,114` incl. `__init__.py`) |
 | API endpoints | **124** (unique routes) |
 | Database tables | **28** (25 core ORM + `embedded_chunks`, `geocoding_cache`, `schema_migrations`) |
-| DB migrations (raw SQL) | **17** (`000`–`016`) |
+| DB migrations (raw SQL) | **18** (`000`–`017`) |
 | React components | **19** (`21` files incl. barrel exports) |
 | Custom React hooks | **9** |
 | Frontend pages | **15** |
@@ -244,8 +251,8 @@ frontend/
 | LLM integration points | **6 distinct workflows** |
 | Promo trigger lifecycle points | **5** |
 | Shop resolution methods | **5** |
-| Test suites | **15** (`198` DB-free unit tests + `50` Postgres/`pgvector` CI integration tests) |
-| Unit statement coverage | **39%** overall `app/` via `pytest-cov` (`74%–99%` on core domain/security modules: `models.py` `99%`, `emailer.py` `94%`, `cab_pricing.py` `93%`, `employee_auth.py` `88%`, `onboarding.py` `83%`, `owner_chat.py` `77%`, `auth.py` `76%`, `cab_booking.py` / `router_gpt.py` `74%`) |
+| Test suites | **17** (`221` DB-free unit tests + `55` Postgres/`pgvector` CI integration tests) |
+| Unit statement coverage | **44%** overall `app/` via `pytest-cov` (`74%–99%` on core domain/security modules: `models.py` `99%`, `booking_locking.py` `96%`, `emailer.py` `94%`, `cab_pricing.py` `93%`, `employee_auth.py` `88%`, `onboarding.py` `83%`, `clerk_auth.py` `78%`, `owner_chat.py` `77%`, `auth.py` `76%`, `cab_booking.py` / `router_gpt.py` `74%`) |
 | CI quality gates | **0** Ruff errors (`Backend/app`, `Backend/tests`, `scripts`), **0** ESLint errors/warnings (`--max-warnings=0`), **0** TypeScript errors, **0** `CRITICAL`/`HIGH`/`WARNING` tenant-scoping findings |
 | External API integrations | **5** (OpenAI, Twilio, Google Maps, Clerk, Resend) |
 
@@ -274,13 +281,13 @@ frontend/
 cp Backend/.env.example Backend/.env
 cp frontend/.env.example frontend/.env.local
 
-# Start PostgreSQL 16 + pgvector (runs migrations 000–016), FastAPI backend, and Next.js frontend
+# Start PostgreSQL 16 + pgvector (runs migrations 000–017), FastAPI backend, and Next.js frontend
 docker compose up --build
 ```
 
 - **Frontend:** `http://localhost:3000` (runs Next.js in dev mode using Clerk Keyless Mode when Clerk keys are blank)
 - **Backend API & Docs:** `http://localhost:8000` (`/health`, `/docs`)
-- **Database:** `pgvector/pgvector:pg16` exposed on `localhost:55432`, automatically initialized with `Backend/migrations/000_init.sql`–`016_booking_cancel_and_cab_cancelled_fields.sql`
+- **Database:** `pgvector/pgvector:pg16` exposed on `localhost:55432`, automatically initialized with `Backend/migrations/000_init.sql`–`017_prevent_double_booking.sql`
 
 > **Production frontend build:** `frontend/Dockerfile` includes a `builder`/`runner` target (`target: runner`) for `next build` + `next start`, which requires `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` at build time and runtime Clerk keys (`CLERK_SECRET_KEY`).
 
@@ -302,7 +309,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-> **Database migrations:** The `db` service auto-applies `Backend/migrations/000_init.sql`–`016_booking_cancel_and_cab_cancelled_fields.sql` on first boot. For external PostgreSQL instances, apply the 17 SQL files via `psql` (`for f in migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done`).
+> **Database migrations:** The `db` service auto-applies `Backend/migrations/000_init.sql`–`017_prevent_double_booking.sql` on first boot. For external PostgreSQL instances, apply the 18 SQL files via `psql` (`for f in migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done`).
 
 #### Frontend
 
