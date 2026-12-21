@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   Send, 
@@ -145,7 +146,8 @@ type PreferredStyle = {
 };
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/backend";
-const SHOP_ID = 1;
+const DEFAULT_SHOP_ID = 1;
+const DEFAULT_SHOP_SLUG = "atelier-studio";
 
 function buildApiUrl(path: string): URL {
   const fullPath = `${API_BASE}${path}`;
@@ -241,7 +243,34 @@ function hasPreferredStyleData(style: PreferredStyle | null) {
   return Boolean(style.image_url);
 }
 
-export default function ChatPage() {
+function ChatPageContent() {
+  const params = useParams<{ slug?: string | string[] }>();
+  const searchParams = useSearchParams();
+  const slugFromParams =
+    typeof params?.slug === "string"
+      ? params.slug.trim()
+      : Array.isArray(params?.slug) && params.slug[0]
+        ? params.slug[0].trim()
+        : null;
+  const slugFromQuery = searchParams.get("shop")?.trim() || null;
+  const explicitSlug = slugFromParams || slugFromQuery;
+  const targetSlug = explicitSlug || DEFAULT_SHOP_SLUG;
+
+  const [shopInfo, setShopInfo] = useState<{ id: number; slug: string; name: string } | null>(null);
+  const [resolvedShopSlug, setResolvedShopSlug] = useState<string | null>(explicitSlug);
+  const [shopError, setShopError] = useState<string | null>(null);
+  const getShopHeaders = useCallback(
+    (extra?: Record<string, string>) => {
+      const headers: Record<string, string> = { ...extra };
+      const slugHeader = shopInfo?.slug ?? resolvedShopSlug;
+      if (slugHeader) {
+        headers["X-Shop-Slug"] = slugHeader;
+      }
+      return headers;
+    },
+    [shopInfo?.slug, resolvedShopSlug]
+  );
+
   const [mode, setMode] = useState<BookingMode>("chat");
   const [stage, setStage] = useState<Stage>("CAPTURE_EMAIL");
   const [messages, setMessages] = useState<Message[]>([
@@ -377,7 +406,7 @@ export default function ChatPage() {
     try {
       const url = buildApiUrl(`/customers/${encodeURIComponent(email)}/preferences`);
       url.searchParams.set("service_id", String(serviceId));
-      const res = await fetch(url.toString());
+      const res = await fetch(url.toString(), { headers: getShopHeaders() });
       if (!res.ok) {
         setLastPreferredStyle(null);
         return null;
@@ -477,7 +506,7 @@ export default function ChatPage() {
     try {
       const res = await fetch(`${API_BASE}/customers/${encodeURIComponent(email)}/preferences`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: getShopHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           service_id: serviceId,
           preferred_style_text: style.text || null,
@@ -531,7 +560,7 @@ export default function ChatPage() {
     try {
       const url = buildApiUrl(`/customers/${encodeURIComponent(email)}/preferences`);
       url.searchParams.set("service_id", String(serviceId));
-      const res = await fetch(url.toString());
+      const res = await fetch(url.toString(), { headers: getShopHeaders() });
       if (!res.ok) {
         throw new Error("Unable to fetch preference");
       }
@@ -683,7 +712,7 @@ export default function ChatPage() {
         null;
       const url = buildApiUrl("/promos/eligible");
       url.searchParams.set("trigger_point", triggerPoint);
-      url.searchParams.set("shop_id", String(SHOP_ID));
+      url.searchParams.set("shop_id", String(shopInfo?.id ?? DEFAULT_SHOP_ID));
       url.searchParams.set("session_id", promoSessionId);
       if (resolvedEmail) {
         url.searchParams.set("email", resolvedEmail);
@@ -699,7 +728,7 @@ export default function ChatPage() {
       }
 
       console.log('[PROMO] Fetching from URL:', url.toString());
-      const res = await fetch(url.toString());
+      const res = await fetch(url.toString(), { headers: getShopHeaders() });
       console.log('[PROMO] Response status:', res.status, res.statusText);
       if (!res.ok) {
         const errorText = await res.text().catch(() => 'Unknown error');
@@ -852,23 +881,57 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally triggers only when selectedService?.id or customerEmail changes
   }, [selectedService?.id, customerEmail]);
 
-  // Load services on mount
+  // Load shop context and services on mount / when shop slug changes
   useEffect(() => {
-    async function loadServices() {
+    let cancelled = false;
+    async function loadShopAndServices() {
+      setShopError(null);
       try {
-        const res = await fetch(`${API_BASE}/services`);
-        if (res.ok) {
+        let activeSlug: string | null = explicitSlug;
+        let resolved: { id: number; slug: string; name: string } | null = null;
+
+        const shopRes = await fetch(`${API_BASE}/shops/${encodeURIComponent(targetSlug)}`);
+        if (shopRes.ok) {
+          const shopData = await shopRes.json();
+          resolved = {
+            id: Number(shopData.id),
+            slug: String(shopData.slug),
+            name: String(shopData.name),
+          };
+          activeSlug = resolved.slug;
+        } else if (shopRes.status === 404 && explicitSlug) {
+          if (!cancelled) {
+            setShopInfo(null);
+            setResolvedShopSlug(explicitSlug);
+            setServices([]);
+            setShopError(`Shop "${explicitSlug}" was not found.`);
+          }
+          return;
+        }
+
+        if (!cancelled) {
+          setShopInfo(resolved);
+          setResolvedShopSlug(activeSlug);
+        }
+
+        const svcHeaders: Record<string, string> = {};
+        if (activeSlug) {
+          svcHeaders["X-Shop-Slug"] = activeSlug;
+        }
+        const res = await fetch(`${API_BASE}/services`, { headers: svcHeaders });
+        if (res.ok && !cancelled) {
           const data = await res.json();
           setServices(data);
-          setStage(customerEmail.trim() ? "SELECT_SERVICE" : "CAPTURE_EMAIL");
         }
       } catch (e) {
         console.error("Failed to load services:", e);
       }
     }
-    loadServices();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only initial service load using initial customerEmail snapshot
-  }, []);
+    loadShopAndServices();
+    return () => {
+      cancelled = true;
+    };
+  }, [targetSlug, explicitSlug]);
 
   // Slots are loaded only when the user picks a date (guardrailed flow).
 
@@ -886,14 +949,14 @@ export default function ChatPage() {
     }
     let fetchedSlots: Slot[] = [];
     try {
-    const url = new URL(`${API_BASE}/availability`);
+    const url = buildApiUrl("/availability");
     url.searchParams.set("service_id", String(service.id));
     url.searchParams.set("date", date);
     url.searchParams.set("tz_offset_minutes", String(tzOffset));
     if (options?.secondaryServiceId) {
       url.searchParams.set("secondary_service_id", String(options.secondaryServiceId));
     }
-      const res = await fetch(url.toString());
+      const res = await fetch(url.toString(), { headers: getShopHeaders() });
       if (res.ok) {
         const data = await res.json();
         fetchedSlots = data;
@@ -939,7 +1002,7 @@ export default function ChatPage() {
         if (comboAccepted && comboOtherServiceId) {
           url.searchParams.set("secondary_service_id", String(comboOtherServiceId));
         }
-        const res = await fetch(url.toString());
+        const res = await fetch(url.toString(), { headers: getShopHeaders() });
         if (res.ok) {
           const data = await res.json();
           setSlots(data);
@@ -1536,9 +1599,13 @@ export default function ChatPage() {
         content: m.text,
       }));
 
-      const res = await fetch(`${API_BASE}/chat`, {
+      const chatSlug = shopInfo?.slug || resolvedShopSlug;
+      const chatUrl = chatSlug
+        ? `${API_BASE}/s/${encodeURIComponent(chatSlug)}/chat`
+        : `${API_BASE}/chat`;
+      const res = await fetch(chatUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getShopHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ messages: conversationHistory, context: buildConversationContext() }),
       });
 
@@ -1793,7 +1860,7 @@ export default function ChatPage() {
 
       const res = await fetch(`${API_BASE}/bookings/hold`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getShopHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(payload),
       });
 
@@ -1854,7 +1921,7 @@ export default function ChatPage() {
     try {
       const res = await fetch(`${API_BASE}/bookings/confirm`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getShopHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ booking_id: targetBookingId }),
       });
 
@@ -1890,7 +1957,7 @@ export default function ChatPage() {
       const isPhone = /^[\d\s\-\+\(\)]+$/.test(identity);
       const url = buildApiUrl(`/bookings/${isPhone ? 'lookup' : 'track'}`);
       url.searchParams.set(isPhone ? "phone" : "email", identity);
-      const res = await fetch(url.toString());
+      const res = await fetch(url.toString(), { headers: getShopHeaders() });
       if (res.ok) {
         const data: BookingTrack[] = await res.json();
         setTrackResults(data);
@@ -2164,13 +2231,15 @@ export default function ChatPage() {
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-xl font-semibold text-transparent bg-clip-text bg-gradient-to-r from-[#00d4ff] via-[#a855f7] to-[#ec4899]">
-                Convo
+                {shopInfo?.name || "Convo"}
               </h1>
-              <p className="text-sm text-gray-500">Premium Hair Studio</p>
+              <p className="text-sm text-gray-500">
+                {shopError || (shopInfo ? "AI Booking Receptionist" : "Multi-Tenant Salon Chat")}
+              </p>
             </div>
             <div className="flex items-center gap-3">
               <a
-                href="/owner"
+                href={resolvedShopSlug ? `/s/${encodeURIComponent(resolvedShopSlug)}/owner` : "/owner-landing"}
                 className="px-4 py-2 text-sm font-medium text-gray-400 hover:text-white glass hover:bg-white/10 rounded-full transition-all border border-white/5"
               >
                 Owner
@@ -2976,5 +3045,22 @@ export default function ChatPage() {
         </div>
       </footer>
     </div>
+  );
+}
+
+export default function ChatPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#0a0e1a] text-white flex items-center justify-center">
+          <div className="flex items-center gap-2 text-sm text-gray-400">
+            <Loader2 className="w-4 h-4 animate-spin text-[#00d4ff]" />
+            Loading booking assistant...
+          </div>
+        </div>
+      }
+    >
+      <ChatPageContent />
+    </Suspense>
   );
 }

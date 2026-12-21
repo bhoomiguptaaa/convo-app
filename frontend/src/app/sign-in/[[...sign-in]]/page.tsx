@@ -11,16 +11,20 @@ import { SignIn } from "@clerk/nextjs";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
-// Enhanced Convo appearance configuration - Premium Cyberpunk Edition
+// Enhanced Convo appearance configuration - Clerk Core 3 Dark Theme
 const convoClerkAppearance = {
   variables: {
-    // Core color palette
+    // Core 3 palette (Clerk v7)
     colorPrimary: "#00d4ff",
-    colorText: "#e8edf5",
-    colorTextSecondary: "#9ca3af",
+    colorPrimaryForeground: "#ffffff",
+    colorForeground: "#f8fafc",
+    colorMutedForeground: "#cbd5e1",
+    colorMuted: "#1e293b",
     colorBackground: "#0f1629",
-    colorInputBackground: "#1a2235",
-    colorInputText: "#ffffff",
+    colorInput: "#1a2235",
+    colorInputForeground: "#ffffff",
+    colorNeutral: "#e2e8f0",
+    colorBorder: "rgba(148, 163, 184, 0.3)",
     colorDanger: "#ef4444",
     borderRadius: "0.75rem",
     fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
@@ -29,51 +33,58 @@ const convoClerkAppearance = {
   elements: {
     // Root styling
     rootBox: "w-full",
-    card: "bg-transparent shadow-none",
-    
-    // Header with enhanced gradient
-    headerTitle: "text-2xl font-bold bg-gradient-to-r from-[#00d4ff] via-[#a855f7] to-[#ec4899] bg-clip-text text-transparent mb-1 tracking-tight",
-    headerSubtitle: "text-gray-400 text-sm font-normal tracking-wide",
-    
+    card: "bg-transparent shadow-none !text-slate-100",
+    main: "!text-slate-100",
+
+    // Header with clear bright contrast
+    headerTitle: "!text-white text-2xl font-bold mb-1 tracking-tight",
+    headerSubtitle: "!text-slate-300 text-sm font-normal tracking-wide",
+
     // Primary button with premium styling
     formButtonPrimary:
-      "bg-gradient-to-r from-[#00d4ff] to-[#8a7cfb] text-white font-semibold py-3 px-6 rounded-xl " +
+      "bg-gradient-to-r from-[#00d4ff] to-[#8a7cfb] !text-white font-semibold py-3 px-6 rounded-xl " +
       "hover:shadow-[0_0_30px_rgba(0,212,255,0.4)] hover:scale-[1.02] active:scale-[0.98] " +
       "transition-all duration-300 border-0 shadow-[0_8px_24px_rgba(0,212,255,0.25)]",
-    
-    // Input fields with glow effect
+
+    // Input fields with guaranteed dark-background / white-text contrast
     formFieldInput:
-      "bg-[#1a2235]/50 backdrop-blur-sm border-2 border-gray-700/50 text-white rounded-xl px-4 py-3 " +
+      "!bg-[#1a2235] backdrop-blur-sm border-2 border-slate-600/60 !text-white rounded-xl px-4 py-3 " +
       "focus:border-[#00d4ff] focus:ring-4 focus:ring-[#00d4ff]/20 focus:shadow-[0_0_20px_rgba(0,212,255,0.15)] " +
-      "placeholder:text-gray-500 transition-all duration-300 outline-none",
-    
-    formFieldLabel: "text-gray-300 font-semibold mb-2 text-sm tracking-wide",
-    formFieldAction: "text-[#00d4ff] hover:text-[#a855f7] transition-colors duration-300 font-medium text-sm",
-    
+      "placeholder:!text-slate-400 transition-all duration-300 outline-none",
+    formFieldInputShowPasswordButton: "!text-slate-300 hover:!text-white",
+    otpCodeFieldInput: "!bg-[#1a2235] !text-white border-2 border-slate-600/60 rounded-xl",
+
+    formFieldLabel: "!text-slate-200 font-semibold mb-2 text-sm tracking-wide",
+    formFieldHintText: "!text-slate-400 text-xs",
+    formFieldAction: "!text-[#00d4ff] hover:!text-[#a855f7] transition-colors duration-300 font-medium text-sm",
+
     // Social buttons with improved contrast
-    socialButtonsBlockButton: 
-      "bg-[#1a2235]/70 backdrop-blur-sm border-2 border-gray-700/40 font-medium py-3 px-4 rounded-xl " +
-      "hover:bg-[#1f2937] hover:border-[#00d4ff]/50 hover:shadow-[0_0_20px_rgba(0,212,255,0.15)] " +
+    socialButtonsBlockButton:
+      "!bg-[#1a2235] backdrop-blur-sm border-2 border-slate-600/50 font-medium py-3 px-4 rounded-xl " +
+      "hover:!bg-[#243049] hover:border-[#00d4ff]/50 hover:shadow-[0_0_20px_rgba(0,212,255,0.15)] " +
       "transition-all duration-300 !text-white",
     socialButtonsBlockButtonText: "!text-white font-medium",
     socialButtonsProviderIcon: "brightness-110 contrast-110",
-    
+
     // Divider
-    dividerLine: "bg-gradient-to-r from-transparent via-gray-600 to-transparent",
-    dividerText: "text-gray-400 text-sm font-medium px-4",
-    
-    // Footer
+    dividerLine: "bg-gradient-to-r from-transparent via-slate-600 to-transparent",
+    dividerText: "!text-slate-300 text-sm font-medium px-4",
+
+    // Footer & alternate links
     footer: "hidden",
-    footerActionLink: "text-[#00d4ff] hover:text-[#a855f7] font-medium transition-colors duration-300",
-    
+    footerActionText: "!text-slate-300 text-sm",
+    footerActionLink: "!text-[#00d4ff] hover:!text-[#a855f7] font-medium transition-colors duration-300",
+    formResendCodeLink: "!text-[#00d4ff] hover:!text-[#a855f7]",
+    alternativeMethodsBlockButtonText: "!text-slate-200",
+
     // Alerts
     alert: "bg-red-500/10 border-2 border-red-500/30 rounded-xl text-red-400 p-4",
     alertText: "text-red-300 font-medium text-sm",
-    
+
     // Identity preview
-    identityPreview: "bg-[#1a2235]/60 backdrop-blur-sm border-2 border-gray-700/40 rounded-xl",
-    identityPreviewText: "text-white font-medium",
-    identityPreviewEditButton: "text-[#00d4ff] hover:text-[#a855f7] transition-colors duration-300",
+    identityPreview: "!bg-[#1a2235] backdrop-blur-sm border-2 border-slate-600/50 rounded-xl",
+    identityPreviewText: "!text-white font-medium",
+    identityPreviewEditButton: "!text-[#00d4ff] hover:!text-[#a855f7] transition-colors duration-300",
   },
 };
 

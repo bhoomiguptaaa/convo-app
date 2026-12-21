@@ -15,63 +15,74 @@ import { SignUp } from "@clerk/nextjs";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
-// Convo appearance configuration for Clerk components - Neon Cyberpunk Edition
+// Convo appearance configuration for Clerk Core 3 dark theme
 const convoClerkAppearance = {
   variables: {
-    // Colors matching Convo's dark theme with neon accents
-    colorPrimary: "#00d4ff", // neon-blue
-    colorText: "hsl(210, 40%, 98%)", // foreground
-    colorTextSecondary: "hsl(215, 20%, 65%)", // muted-foreground
-    colorBackground: "rgba(15, 22, 41, 0.6)", // card-raw with transparency
-    colorInputBackground: "rgba(33, 45, 71, 0.5)", // secondary with transparency
-    colorInputText: "hsl(210, 40%, 98%)",
-    colorDanger: "hsl(0, 84%, 60%)", // destructive
+    // Core 3 palette matching Convo's dark theme
+    colorPrimary: "#a855f7",
+    colorPrimaryForeground: "#ffffff",
+    colorForeground: "#f8fafc",
+    colorMutedForeground: "#cbd5e1",
+    colorMuted: "#1e293b",
+    colorBackground: "#0f1629",
+    colorInput: "#1a2235",
+    colorInputForeground: "#ffffff",
+    colorNeutral: "#e2e8f0",
+    colorBorder: "rgba(148, 163, 184, 0.3)",
+    colorDanger: "#ef4444",
     borderRadius: "0.75rem",
     fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
   },
   elements: {
-    // Root card styling with glassmorphism - REMOVED EXTRA BORDER
-    card: "bg-gradient-to-br from-[#0f1629]/90 via-[#1a2235]/80 to-[#0f1629]/90 backdrop-blur-2xl shadow-2xl shadow-[#a855f7]/20",
+    // Root card styling with glassmorphism
+    card: "bg-transparent shadow-none !text-slate-100",
     rootBox: "w-full",
-    
-    // Header styling with animated gradient
-    headerTitle: "text-2xl font-bold bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#00d4ff] bg-clip-text text-transparent",
-    headerSubtitle: "text-[hsl(215,20%,65%)] tracking-wide",
-    
-    // Form elements with glow effects
-    formButtonPrimary: 
+    main: "!text-slate-100",
+
+    // Header styling with high-contrast text
+    headerTitle: "!text-white text-2xl font-bold",
+    headerSubtitle: "!text-slate-300 tracking-wide",
+
+    // Form elements with glow effects and crisp white text on dark inputs
+    formButtonPrimary:
       "bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#00d4ff] hover:from-[#00d4ff] hover:via-[#7c3aed] hover:to-[#a855f7] " +
-      "text-white font-bold transition-all duration-500 transform hover:scale-[1.02] " +
+      "!text-white font-bold transition-all duration-500 transform hover:scale-[1.02] " +
       "shadow-[0_0_20px_rgba(168,85,247,0.5)] hover:shadow-[0_0_30px_rgba(0,212,255,0.6)] " +
       "border border-[#a855f7]/50 hover:border-[#00d4ff]/50",
-    formFieldInput: 
-      "bg-[hsl(217,33%,17%)]/50 backdrop-blur-sm border border-[hsl(217,33%,25%)] text-white " +
+    formFieldInput:
+      "!bg-[#1a2235] backdrop-blur-sm border-2 border-slate-600/60 !text-white " +
       "focus:border-[#a855f7] focus:ring-2 focus:ring-[#a855f7]/40 focus:shadow-[0_0_15px_rgba(168,85,247,0.3)] " +
-      "placeholder:text-[hsl(215,20%,55%)] transition-all duration-300",
-    formFieldLabel: "text-[hsl(210,40%,98%)] font-semibold tracking-wide",
-    formFieldAction: "text-[#a855f7] hover:text-[#00d4ff] transition-colors duration-300 font-medium",
-    
-    // Social buttons with hover glow - WHITE TEXT FOR VISIBILITY
-    socialButtonsBlockButton: 
-      "bg-[hsl(217,33%,17%)]/60 backdrop-blur-sm border border-[hsl(217,33%,25%)] text-white " +
-      "hover:bg-[hsl(217,33%,22%)]/80 hover:border-[#a855f7]/60 hover:shadow-[0_0_15px_rgba(168,85,247,0.2)] " +
+      "placeholder:!text-slate-400 transition-all duration-300 rounded-xl",
+    formFieldInputShowPasswordButton: "!text-slate-300 hover:!text-white",
+    otpCodeFieldInput: "!bg-[#1a2235] !text-white border-2 border-slate-600/60 rounded-xl",
+    formFieldLabel: "!text-slate-200 font-semibold tracking-wide",
+    formFieldHintText: "!text-slate-400 text-xs",
+    formFieldAction: "!text-[#a855f7] hover:!text-[#00d4ff] transition-colors duration-300 font-medium",
+
+    // Social buttons with white text visibility
+    socialButtonsBlockButton:
+      "!bg-[#1a2235] backdrop-blur-sm border-2 border-slate-600/50 !text-white " +
+      "hover:!bg-[#243049] hover:border-[#a855f7]/60 hover:shadow-[0_0_15px_rgba(168,85,247,0.2)] " +
       "transition-all duration-300 transform hover:scale-[1.02]",
-    socialButtonsBlockButtonText: "text-white font-semibold",
-    socialButtonsProviderIcon__google: "brightness-100",
-    
+    socialButtonsBlockButtonText: "!text-white font-semibold",
+    socialButtonsProviderIcon: "brightness-110 contrast-110",
+
     // Divider with subtle glow
-    dividerLine: "bg-gradient-to-r from-transparent via-[#a855f7]/30 to-transparent",
-    dividerText: "text-[hsl(215,20%,65%)] px-3",
-    
-    // Footer
+    dividerLine: "bg-gradient-to-r from-transparent via-slate-600 to-transparent",
+    dividerText: "!text-slate-300 px-3",
+
+    // Footer & alternate links
     footer: "hidden",
-    footerActionLink: "text-[#a855f7] hover:text-[#00d4ff] transition-colors duration-300",
-    
+    footerActionText: "!text-slate-300 text-sm",
+    footerActionLink: "!text-[#a855f7] hover:!text-[#00d4ff] transition-colors duration-300",
+    formResendCodeLink: "!text-[#00d4ff] hover:!text-[#a855f7]",
+    alternativeMethodsBlockButtonText: "!text-slate-200",
+
     // Identity preview with glow
-    identityPreview: "bg-[hsl(217,33%,17%)]/60 backdrop-blur-sm border border-[#a855f7]/30",
-    identityPreviewText: "text-white font-medium",
-    identityPreviewEditButton: "text-[#a855f7] hover:text-[#00d4ff] transition-colors duration-300",
-    
+    identityPreview: "!bg-[#1a2235] backdrop-blur-sm border border-[#a855f7]/30",
+    identityPreviewText: "!text-white font-medium",
+    identityPreviewEditButton: "!text-[#a855f7] hover:!text-[#00d4ff] transition-colors duration-300",
+
     // Alert/Error styling with neon effect
     alert: "bg-[hsl(0,84%,60%)]/20 backdrop-blur-sm border border-[hsl(0,84%,60%)]/50 text-[hsl(0,84%,70%)] shadow-[0_0_15px_rgba(239,68,68,0.2)]",
     alertText: "text-[hsl(0,84%,70%)] font-medium",
