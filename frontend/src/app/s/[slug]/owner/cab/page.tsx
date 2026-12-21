@@ -37,6 +37,7 @@ import {
 } from "@/lib/api";
 import { CabSummaryBar } from "@/components/owner/CabSummaryBar";
 import { PricingSettings } from "@/components/owner/PricingSettings";
+import { DEFAULT_SHOP_TIMEZONE, normalizeTimeZone } from "@/lib/timezone";
 import { SignOutButton } from "@clerk/nextjs";
 
 // Error types for structured error handling
@@ -124,9 +125,10 @@ type TabType = "requests" | "rides" | "drivers";
 // Helper Functions
 // ──────────────────────────────────────────────────────────
 
-function formatDate(dateStr: string): string {
+function formatDate(dateStr: string, timeZone: string = DEFAULT_SHOP_TIMEZONE): string {
   const date = new Date(dateStr);
   return date.toLocaleDateString("en-US", {
+    timeZone: normalizeTimeZone(timeZone),
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -1796,6 +1798,7 @@ export default function CabManagementPage() {
                               <Clock className="w-4 h-4 text-[#00d4ff]" />
                               <span className="font-medium">
                                 {new Date(booking.pickup_time).toLocaleString('en-US', {
+                                  timeZone: normalizeTimeZone(shop?.timezone),
                                   month: 'short',
                                   day: 'numeric',
                                   hour: 'numeric',

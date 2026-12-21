@@ -16,9 +16,11 @@ import {
   MessageSquare,
   UserCircle,
   Car,
+  LayoutDashboard,
   LogIn,
   ChevronDown,
 } from "lucide-react";
+import { BackendWakeupBanner } from "@/components/BackendWakeupBanner";
 
 // ──────────────────────────────────────────────────────────
 // Landing Page - Shop Selector / Onboarding Entry
@@ -115,6 +117,7 @@ export default function OwnerLandingPage() {
 
   return (
     <div className="min-h-screen bg-[#0a0e1a] flex flex-col">
+      <BackendWakeupBanner />
       {/* Header */}
       <header className="sticky top-0 z-50 backdrop-blur-xl bg-[#0a0e1a]/80 border-b border-white/5">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
@@ -222,10 +225,17 @@ export default function OwnerLandingPage() {
             <h2 className="text-3xl font-bold text-white mb-4">
               Welcome to Convo
             </h2>
-            <p className="text-gray-400 max-w-md mx-auto">
+            <p className="text-gray-400 max-w-md mx-auto mb-6">
               The AI-powered booking system for salons, barbershops, and beauty
-              businesses. Create your shop to get started.
+              businesses. Create your shop to get started or explore the live demo.
             </p>
+            <Link
+              href="/demo/owner"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl btn-neon text-sm font-medium"
+            >
+              <LayoutDashboard className="w-4 h-4" aria-hidden="true" />
+              View Demo Dashboard
+            </Link>
           </motion.div>
 
           {/* Action Cards */}

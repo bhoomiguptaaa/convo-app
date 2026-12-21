@@ -194,13 +194,13 @@ export default function ShopOwnerDashboard() {
   // Integrated hooks for all features (only for salon/service shops)
   const promos = useOwnerPromos(shouldLoadSalonData ? slug : undefined);
   const analytics = useOwnerAnalytics(shouldLoadSalonData ? slug : undefined);
-  const schedule = useOwnerSchedule(shouldLoadSalonData ? slug : undefined);
+  const schedule = useOwnerSchedule(shouldLoadSalonData ? slug : undefined, shop?.timezone);
   const pinManagement = useOwnerPinManagement(shouldLoadSalonData ? slug : undefined);
   const customerLookup = useOwnerCustomerLookup(shouldLoadSalonData ? slug : undefined);
   const callSummaries = useOwnerCallSummaries(shouldLoadSalonData ? slug : undefined);
   const timeOffRequests = useOwnerTimeOffRequests(shouldLoadSalonData ? slug : undefined);
   const serviceBookings = useOwnerServiceBookings(shouldLoadSalonData ? slug : undefined);
-  const stylistTimeOff = useOwnerStylistTimeOff(shouldLoadSalonData ? slug : undefined);
+  const stylistTimeOff = useOwnerStylistTimeOff(shouldLoadSalonData ? slug : undefined, shop?.timezone);
 
   // Quick actions
   const quickActions = useMemo(
@@ -944,6 +944,7 @@ export default function ShopOwnerDashboard() {
         serviceName={serviceBookings.selectedServiceName}
         bookings={serviceBookings.selectedBookings}
         loading={serviceBookings.loading}
+        shopTimezone={shop?.timezone}
         onClose={serviceBookings.closeModal}
       />
 
@@ -1190,6 +1191,7 @@ export default function ShopOwnerDashboard() {
               summaries={callSummaries.summaries}
               loading={callSummaries.loading}
               expanded={callSummaries.expanded}
+              shopTimezone={shop?.timezone}
               onToggleExpanded={callSummaries.toggleExpanded}
               onRefresh={callSummaries.refresh}
             />
@@ -1950,6 +1952,7 @@ export default function ShopOwnerDashboard() {
         <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-10">
           <ScheduleGrid
             date={schedule.date}
+            shopTimezone={shop?.timezone}
             stylists={schedule.stylists}
             bookings={schedule.bookings}
             timeOff={schedule.timeOff}

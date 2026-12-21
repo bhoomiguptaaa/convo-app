@@ -20,6 +20,16 @@ import {
   DollarSign,
 } from "lucide-react";
 import { getApiBase, getShopBySlug, type Shop } from "@/lib/api";
+import { BackendWakeupBanner } from "@/components/BackendWakeupBanner";
+import {
+  addDaysToDateString,
+  DEFAULT_SHOP_TIMEZONE,
+  formatDateTimeInTimeZone,
+  getDateInTimeZone,
+  getTimeZoneShortLabel,
+  normalizeTimeZone,
+  toUtcIsoFromShopDateTime,
+} from "@/lib/timezone";
 
 type VehicleType = "SEDAN_4" | "SUV" | "VAN";
 
@@ -76,13 +86,16 @@ export default function CabBookPage() {
   const [error, setError] = useState<string | null>(null);
   const [bookingResult, setBookingResult] = useState<BookingResponse | null>(null);
 
-  // Set default date to tomorrow
+  // Set default date to tomorrow in shop timezone
   useEffect(() => {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    setPickupDate(tomorrow.toISOString().split("T")[0]);
+    const tz = normalizeTimeZone(shop?.timezone || DEFAULT_SHOP_TIMEZONE);
+    const todayInShop = getDateInTimeZone(tz);
+    setPickupDate(addDaysToDateString(todayInShop, 1));
     setPickupTime("10:00");
-  }, []);
+  }, [shop?.timezone]);
+
+  const activeTimeZone = normalizeTimeZone(shop?.timezone);
+  const tzLabel = getTimeZoneShortLabel(activeTimeZone);
 
   // Load shop
   useEffect(() => {
@@ -115,7 +128,11 @@ export default function CabBookPage() {
     setError(null);
 
     try {
-      const pickupDateTime = new Date(`${pickupDate}T${pickupTime}`);
+      const pickupIso = toUtcIsoFromShopDateTime(
+        pickupDate,
+        pickupTime,
+        activeTimeZone
+      );
 
       const res = await fetch(`${API_BASE}/s/${slug}/cab/book`, {
         method: "POST",
@@ -125,7 +142,7 @@ export default function CabBookPage() {
         body: JSON.stringify({
           pickup_text: pickupLocation,
           drop_text: dropoffLocation,
-          pickup_time: pickupDateTime.toISOString(),
+          pickup_time: pickupIso,
           vehicle_type: vehicleType,
           passengers: passengers,
           luggage: luggage,
@@ -279,6 +296,15 @@ export default function CabBookPage() {
 
             <hr className="border-white/10" />
 
+            <div className="text-center text-xs text-gray-400">
+              Pickup scheduled for{" "}
+              <span className="text-white font-medium">
+                {formatDateTimeInTimeZone(bookingResult.pickup_time, activeTimeZone)} {tzLabel}
+              </span>
+            </div>
+
+            <hr className="border-white/10" />
+
             {/* Price */}
             <div className="text-center">
               <p className="text-xs text-gray-500">Estimated Fare</p>
@@ -347,6 +373,7 @@ export default function CabBookPage() {
 
   return (
     <div className="min-h-screen bg-[#0a0e1a] text-white">
+      <BackendWakeupBanner />
       {/* Background effects */}
       <div
         className="fixed inset-0 pointer-events-none -z-20 opacity-30"
@@ -362,8 +389,10 @@ export default function CabBookPage() {
         <div className="max-w-2xl mx-auto px-4 sm:px-6 py-4 flex items-center gap-3">
           <button
             type="button"
-            onClick={() => router.push(`/s/${slug}`)}
-            aria-label="Back to shop"
+            onClick={() =>
+              router.push(shop?.category === "cab" ? "/" : `/s/${slug}/chat`)
+            }
+            aria-label={shop?.category === "cab" ? "Back to home" : "Back to shop chat"}
             className="w-10 h-10 rounded-xl glass border border-white/10 flex items-center justify-center hover:bg-white/10 transition-colors"
           >
             <ArrowLeft className="w-5 h-5" aria-hidden="true" />
@@ -373,7 +402,9 @@ export default function CabBookPage() {
               <Car className="w-5 h-5 text-[#00d4ff]" aria-hidden="true" />
               Book a Ride
             </h1>
-            <p className="text-xs text-gray-500">{shop?.name}</p>
+            <p className="text-xs text-gray-500">
+              {shop?.name} · Times in {tzLabel}
+            </p>
           </div>
         </div>
       </header>
@@ -463,7 +494,7 @@ export default function CabBookPage() {
                   type="date"
                   value={pickupDate}
                   onChange={(e) => setPickupDate(e.target.value)}
-                  min={new Date().toISOString().split("T")[0]}
+                  min={getDateInTimeZone(activeTimeZone)}
                   required
                   className="w-full px-4 py-3 rounded-xl input-glass text-white"
                 />

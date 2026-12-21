@@ -3,24 +3,31 @@
  * Extracted from legacy /owner/page.tsx
  */
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useEffect } from "react";
 import type { OwnerSchedule, ScheduleBooking } from "@/lib/owner-types";
 import { SLOT_MINUTES } from "@/lib/owner-types";
-import { getApiBase, getTimezoneOffset, parseTimeToMinutes, minutesToTimeValue } from "@/lib/owner-utils";
+import { getApiBase, parseTimeToMinutes, minutesToTimeValue } from "@/lib/owner-utils";
+import {
+  addDaysToDateString,
+  getDateInTimeZone,
+  getTimeZoneOffsetMinutes,
+  normalizeTimeZone,
+} from "@/lib/timezone";
 import { useGetAuthToken } from "@/lib/api.client";
 
 const API_BASE = getApiBase();
-const TZ_OFFSET = getTimezoneOffset();
 
-export function useOwnerSchedule(shopSlug?: string) {
+export function useOwnerSchedule(shopSlug?: string, shopTimezone?: string) {
+  const activeTimeZone = normalizeTimeZone(shopTimezone);
   const getAuthToken = useGetAuthToken();
   const [schedule, setSchedule] = useState<OwnerSchedule | null>(null);
-  const [date, setDate] = useState(() => {
-    const today = new Date();
-    return today.toISOString().split("T")[0];
-  });
+  const [date, setDate] = useState(() => getDateInTimeZone(activeTimeZone));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDate(getDateInTimeZone(activeTimeZone));
+  }, [activeTimeZone]);
   
   // Selection state
   const [selectedBooking, setSelectedBooking] = useState<ScheduleBooking | null>(null);
@@ -45,8 +52,9 @@ export function useOwnerSchedule(shopSlug?: string) {
         setLoading(false);
         return;
       }
+      const tzOffset = getTimeZoneOffsetMinutes(activeTimeZone, targetDate);
       const res = await fetch(
-        getEndpoint(`/owner/schedule?date=${targetDate}&tz_offset_minutes=${TZ_OFFSET}`),
+        getEndpoint(`/owner/schedule?date=${targetDate}&tz_offset_minutes=${tzOffset}`),
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -82,24 +90,20 @@ export function useOwnerSchedule(shopSlug?: string) {
     } finally {
       setLoading(false);
     }
-  }, [date, getEndpoint, shopSlug, getAuthToken]);
+  }, [date, getEndpoint, shopSlug, getAuthToken, activeTimeZone]);
 
   const changeDate = useCallback((newDate: string) => {
     setDate(newDate);
   }, []);
 
   const goToPrevDay = useCallback(() => {
-    const d = new Date(date);
-    d.setDate(d.getDate() - 1);
-    const newDate = d.toISOString().split("T")[0];
+    const newDate = addDaysToDateString(date, -1);
     setDate(newDate);
     return newDate;
   }, [date]);
 
   const goToNextDay = useCallback(() => {
-    const d = new Date(date);
-    d.setDate(d.getDate() + 1);
-    const newDate = d.toISOString().split("T")[0];
+    const newDate = addDaysToDateString(date, 1);
     setDate(newDate);
     return newDate;
   }, [date]);
@@ -112,6 +116,7 @@ export function useOwnerSchedule(shopSlug?: string) {
     try {
       const token = await getAuthToken();
       if (!token) throw new Error("Not authenticated");
+      const tzOffset = getTimeZoneOffsetMinutes(activeTimeZone, date);
       const res = await fetch(getEndpoint("/owner/bookings/reschedule"), {
         method: "POST",
         headers: { 
@@ -123,7 +128,7 @@ export function useOwnerSchedule(shopSlug?: string) {
           stylist_id: stylistId,
           date: date,
           start_time: minutesToTimeValue(startMinutes),
-          tz_offset_minutes: TZ_OFFSET,
+          tz_offset_minutes: tzOffset,
         }),
       });
       if (!res.ok) {
@@ -135,7 +140,7 @@ export function useOwnerSchedule(shopSlug?: string) {
       console.error("Failed to reschedule booking:", err);
       throw err;
     }
-  }, [date, getEndpoint, fetchSchedule, getAuthToken]);
+  }, [date, getEndpoint, fetchSchedule, getAuthToken, activeTimeZone]);
 
   const cancelBooking = useCallback(async (bookingId: string) => {
     try {

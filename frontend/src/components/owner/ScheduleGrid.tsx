@@ -17,10 +17,12 @@ import {
 } from "lucide-react";
 import type { OwnerStylist, ScheduleBooking, ScheduleTimeOff } from "@/lib/owner-types";
 import { SLOT_MINUTES, ROW_HEIGHT } from "@/lib/owner-types";
-import { parseTimeToMinutes, minutesToTimeLabel } from "@/lib/owner-utils";
+import { parseTimeToMinutes, minutesToTimeLabel, formatTimeLabel } from "@/lib/owner-utils";
+import { getTimeZoneShortLabel, normalizeTimeZone } from "@/lib/timezone";
 
 interface ScheduleGridProps {
   date: string;
+  shopTimezone?: string;
   stylists: OwnerStylist[];
   bookings: ScheduleBooking[];
   timeOff: ScheduleTimeOff[];
@@ -38,6 +40,7 @@ interface ScheduleGridProps {
 
 export function ScheduleGrid({
   date,
+  shopTimezone,
   stylists,
   bookings,
   timeOff,
@@ -52,6 +55,15 @@ export function ScheduleGrid({
   onReschedule,
   onCancel,
 }: ScheduleGridProps) {
+  const activeTimeZone = normalizeTimeZone(shopTimezone);
+  const tzLabel = getTimeZoneShortLabel(activeTimeZone);
+  const formatSlotText = (value: string) => {
+    const trimmed = String(value || "").trim();
+    if (/^\d{2}:\d{2}(:\d{2})?$/.test(trimmed)) {
+      return formatTimeLabel(trimmed.slice(0, 5));
+    }
+    return trimmed;
+  };
   const safeStylists = useMemo(
     () => (Array.isArray(stylists) ? stylists : []),
     [stylists]
@@ -148,6 +160,9 @@ export function ScheduleGrid({
             <h2 className="text-sm font-semibold text-white flex items-center gap-2">
               <Calendar className="w-4 h-4 text-[#00d4ff]" />
               Schedule
+              <span className="text-[10px] font-normal px-2 py-0.5 rounded-full glass border border-white/10 text-gray-300">
+                {tzLabel} · {activeTimeZone.replace("_", " ")}
+              </span>
             </h2>
             <p className="text-xs text-gray-500">
               Drag a booking to reschedule or move across stylists. Time off shows in
@@ -394,7 +409,7 @@ export function ScheduleGrid({
                           : booking.service_name}
                       </div>
                       <div className="text-[10px] text-gray-300">
-                        {booking.start_time}–{booking.end_time}
+                        {formatSlotText(booking.start_time)}–{formatSlotText(booking.end_time)}
                       </div>
                       <div className="text-[10px] text-gray-300">
                         {booking.customer_name || "Guest"}

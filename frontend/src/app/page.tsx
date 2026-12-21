@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Calendar,
   Car,
+  LayoutDashboard,
   LogIn,
   MessageSquare,
   Phone,
@@ -13,6 +14,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import { BackendWakeupBanner } from "@/components/BackendWakeupBanner";
 
 const WORKFLOW_CARDS = [
   {
@@ -52,7 +54,7 @@ const WORKFLOW_CARDS = [
     accentClass: "text-[#ec4899] border-[#ec4899]/25 bg-[#ec4899]/10",
   },
   {
-    href: "/chat",
+    href: "/s/atelier-studio/chat",
     title: "Customer Booking Chat",
     description:
       "Book appointments conversationally with real-time slot holds and promo matching.",
@@ -86,6 +88,7 @@ const CAPABILITIES = [
 export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#0a0e1a] text-white flex flex-col">
+      <BackendWakeupBanner />
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-50 backdrop-blur-xl bg-[#0a0e1a]/85 border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
@@ -120,7 +123,7 @@ export default function HomePage() {
               Employee Portal
             </Link>
             <Link
-              href="/chat"
+              href="/s/atelier-studio/chat"
               className="text-xs sm:text-sm px-3 py-1.5 rounded-full glass border border-white/10 text-gray-300 hover:text-white hover:border-[#34d399]/50 transition-colors"
             >
               Customer Chat
@@ -168,8 +171,22 @@ export default function HomePage() {
 
           <div className="flex flex-wrap items-center justify-center gap-3">
             <Link
-              href="/owner-landing"
+              href="/demo/owner"
               className="px-5 py-2.5 rounded-xl btn-neon text-sm inline-flex items-center gap-2"
+            >
+              <LayoutDashboard className="w-4 h-4" aria-hidden="true" />
+              View Demo Dashboard
+            </Link>
+            <Link
+              href="/s/atelier-studio/chat"
+              className="px-5 py-2.5 rounded-xl btn-glass text-sm inline-flex items-center gap-2"
+            >
+              Try Booking Chat
+              <MessageSquare className="w-4 h-4 text-[#00d4ff]" aria-hidden="true" />
+            </Link>
+            <Link
+              href="/owner-landing"
+              className="px-5 py-2.5 rounded-xl btn-glass text-sm inline-flex items-center gap-2"
             >
               Go to Owner Portal
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -180,13 +197,6 @@ export default function HomePage() {
             >
               Create a New Shop
               <Sparkles className="w-4 h-4 text-[#a855f7]" aria-hidden="true" />
-            </Link>
-            <Link
-              href="/chat"
-              className="px-5 py-2.5 rounded-xl btn-glass text-sm inline-flex items-center gap-2"
-            >
-              Try Booking Chat
-              <MessageSquare className="w-4 h-4 text-[#00d4ff]" aria-hidden="true" />
             </Link>
           </div>
         </section>
@@ -312,6 +322,9 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-gray-400">
           <p>Convo Multi-Tenant Booking &amp; Operations Platform</p>
           <nav aria-label="Footer navigation" className="flex flex-wrap gap-4">
+            <Link href="/demo/owner" className="hover:text-white transition-colors">
+              Owner Demo
+            </Link>
             <Link href="/owner-landing" className="hover:text-white transition-colors">
               Owner Portal
             </Link>
@@ -324,7 +337,7 @@ export default function HomePage() {
             <Link href="/employee" className="hover:text-white transition-colors">
               Employee Portal
             </Link>
-            <Link href="/chat" className="hover:text-white transition-colors">
+            <Link href="/s/atelier-studio/chat" className="hover:text-white transition-colors">
               Customer Chat
             </Link>
           </nav>

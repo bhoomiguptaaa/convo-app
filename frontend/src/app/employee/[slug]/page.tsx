@@ -30,6 +30,15 @@ import {
   Building2,
   ArrowLeft,
 } from "lucide-react";
+import { BackendWakeupBanner } from "@/components/BackendWakeupBanner";
+import {
+  addDaysToDateString,
+  DEFAULT_SHOP_TIMEZONE,
+  formatDateInTimeZone,
+  getDateInTimeZone,
+  getTimeZoneShortLabel,
+  normalizeTimeZone,
+} from "@/lib/timezone";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/backend";
 
@@ -135,6 +144,8 @@ export default function ShopScopedEmployeePage() {
   const [token, setToken] = useState<string | null>(null);
   const [stylistName, setStylistName] = useState<string>("");
   const [shopName, setShopName] = useState<string>("");
+  const [shopTimezone, setShopTimezone] = useState<string>(DEFAULT_SHOP_TIMEZONE);
+  const shopTzLabel = getTimeZoneShortLabel(shopTimezone);
 
   // Login form state
   const [stylists, setStylists] = useState<Stylist[]>([]);
@@ -144,10 +155,9 @@ export default function ShopScopedEmployeePage() {
   const [loginLoading, setLoginLoading] = useState(false);
 
   // Schedule state
-  const [scheduleDate, setScheduleDate] = useState(() => {
-    const today = new Date();
-    return today.toISOString().split("T")[0];
-  });
+  const [scheduleDate, setScheduleDate] = useState(() =>
+    getDateInTimeZone(DEFAULT_SHOP_TIMEZONE)
+  );
   const [schedule, setSchedule] = useState<ScheduleResponse | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState(false);
 
@@ -252,6 +262,31 @@ export default function ShopScopedEmployeePage() {
       setTimeOffLoading(false);
     }
   }, [shopSlug, token]);
+
+  // Fetch shop timezone metadata so calendar navigation & labels stay aligned
+  useEffect(() => {
+    if (!shopSlug) return;
+    let cancelled = false;
+    fetch(`${API_BASE}/s/${shopSlug}/info`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((info) => {
+        if (!cancelled && info?.timezone) {
+          const normalizedTz = normalizeTimeZone(info.timezone);
+          setShopTimezone(normalizedTz);
+          setScheduleDate((prev) =>
+            prev === getDateInTimeZone(DEFAULT_SHOP_TIMEZONE)
+              ? getDateInTimeZone(normalizedTz)
+              : prev
+          );
+        }
+      })
+      .catch(() => {
+        // Fallback silently to DEFAULT_SHOP_TIMEZONE
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shopSlug]);
 
   // Fetch stylists for login
   useEffect(() => {
@@ -425,24 +460,18 @@ export default function ShopScopedEmployeePage() {
   }
 
   function changeDate(delta: number) {
-    const date = new Date(scheduleDate);
-    date.setDate(date.getDate() + delta);
-    setScheduleDate(date.toISOString().split("T")[0]);
+    setScheduleDate((prev) => addDaysToDateString(prev, delta));
   }
 
   function formatDateDisplay(dateStr: string) {
-    const date = new Date(dateStr + "T12:00:00");
-    const today = new Date();
-    const todayStr = today.toISOString().split("T")[0];
+    const todayStr = getDateInTimeZone(shopTimezone);
     if (dateStr === todayStr) {
       return "Today";
     }
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    if (dateStr === tomorrow.toISOString().split("T")[0]) {
+    if (dateStr === addDaysToDateString(todayStr, 1)) {
       return "Tomorrow";
     }
-    return date.toLocaleDateString("en-US", {
+    return formatDateInTimeZone(dateStr, shopTimezone, {
       weekday: "short",
       month: "short",
       day: "numeric",
@@ -455,6 +484,7 @@ export default function ShopScopedEmployeePage() {
   if (!isLoggedIn) {
     return (
       <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center p-4 relative overflow-hidden">
+        <BackendWakeupBanner />
         {/* Animated Background Gradient */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[200%] h-[100%] opacity-30">
@@ -611,9 +641,11 @@ export default function ShopScopedEmployeePage() {
             </div>
             <div>
               <h1 className="text-lg font-semibold text-white">{stylistName}</h1>
-              <p className="text-xs text-gray-400 flex items-center gap-1">
+              <p className="text-xs text-gray-400 flex items-center gap-1.5">
                 <Building2 className="w-3 h-3" />
-                {shopName}
+                <span>{shopName}</span>
+                <span className="text-gray-600">·</span>
+                <span>{shopTzLabel}</span>
               </p>
             </div>
           </div>

@@ -4,12 +4,19 @@ import React from "react";
 import { motion } from "framer-motion";
 import { X } from "lucide-react";
 import type { ServiceBooking } from "@/hooks/useOwnerServiceBookings";
+import {
+  formatDateInTimeZone,
+  formatTimeInTimeZone,
+  getTimeZoneShortLabel,
+  normalizeTimeZone,
+} from "@/lib/timezone";
 
 interface ServiceBookingsModalProps {
   open: boolean;
   serviceName: string;
   bookings: ServiceBooking[];
   loading: boolean;
+  shopTimezone?: string;
   onClose: () => void;
 }
 
@@ -18,10 +25,13 @@ export function ServiceBookingsModal({
   serviceName,
   bookings,
   loading,
+  shopTimezone,
   onClose,
 }: ServiceBookingsModalProps) {
   if (!open) return null;
   const safeBookings = Array.isArray(bookings) ? bookings : [];
+  const activeTimeZone = normalizeTimeZone(shopTimezone);
+  const tzLabel = getTimeZoneShortLabel(activeTimeZone);
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 overlay">
@@ -39,7 +49,9 @@ export function ServiceBookingsModal({
         </button>
         <div className="mb-4">
           <h3 className="text-lg font-semibold text-white">{serviceName}</h3>
-          <p className="text-xs text-gray-400">Upcoming bookings (next 7 days)</p>
+          <p className="text-xs text-gray-400">
+            Upcoming bookings (next 7 days · {tzLabel})
+          </p>
         </div>
         <div className="flex-1 overflow-y-auto space-y-2 scrollbar-hide">
           {loading ? (
@@ -51,20 +63,12 @@ export function ServiceBookingsModal({
             <div className="text-sm text-gray-500 text-center py-8">No bookings found</div>
           ) : (
             safeBookings.map((booking) => {
-              const startDate = new Date(booking.start_time);
-              const endDate = new Date(booking.end_time);
-              const dateStr = startDate.toLocaleDateString("en-US", {
+              const dateStr = formatDateInTimeZone(booking.start_time, activeTimeZone, {
                 weekday: "short",
                 month: "short",
                 day: "numeric",
               });
-              const timeStr = `${startDate.toLocaleTimeString("en-US", {
-                hour: "numeric",
-                minute: "2-digit",
-              })} - ${endDate.toLocaleTimeString("en-US", {
-                hour: "numeric",
-                minute: "2-digit",
-              })}`;
+              const timeStr = `${formatTimeInTimeZone(booking.start_time, activeTimeZone)} - ${formatTimeInTimeZone(booking.end_time, activeTimeZone)} ${tzLabel}`;
 
               return (
                 <div

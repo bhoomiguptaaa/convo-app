@@ -4,11 +4,18 @@ import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Phone, ChevronRight, Scissors, User, Calendar, Clock } from "lucide-react";
 import type { CallSummary } from "@/hooks/useOwnerCallSummaries";
+import { formatTimeLabel } from "@/lib/owner-utils";
+import {
+  formatDateTimeInTimeZone,
+  getTimeZoneShortLabel,
+  normalizeTimeZone,
+} from "@/lib/timezone";
 
 interface CallSummariesSectionProps {
   summaries: CallSummary[];
   loading: boolean;
   expanded: boolean;
+  shopTimezone?: string;
   onToggleExpanded: () => void;
   onRefresh: () => void;
 }
@@ -17,10 +24,17 @@ export function CallSummariesSection({
   summaries,
   loading,
   expanded,
+  shopTimezone,
   onToggleExpanded,
   onRefresh,
 }: CallSummariesSectionProps) {
   const safeSummaries = Array.isArray(summaries) ? summaries : [];
+  const activeTimeZone = normalizeTimeZone(shopTimezone);
+  const tzLabel = getTimeZoneShortLabel(activeTimeZone);
+  const formatApptTime = (rawTime: string) =>
+    /^\d{2}:\d{2}(:\d{2})?$/.test(rawTime.trim())
+      ? `${formatTimeLabel(rawTime.trim().slice(0, 5))} ${tzLabel}`
+      : rawTime;
   return (
     <div className="mt-6 border-t border-white/5 pt-4">
       <button
@@ -118,7 +132,7 @@ export function CallSummariesSection({
                   {summary.appointment_time && (
                     <div className="flex items-center gap-1">
                       <Clock className="w-3 h-3" />
-                      {summary.appointment_time}
+                      {formatApptTime(summary.appointment_time)}
                     </div>
                   )}
                 </div>
@@ -128,7 +142,7 @@ export function CallSummariesSection({
                   </div>
                 )}
                 <div className="mt-2 text-[10px] text-gray-600">
-                  {new Date(summary.created_at).toLocaleString()}
+                  Logged {formatDateTimeInTimeZone(summary.created_at, activeTimeZone)} {tzLabel}
                 </div>
               </motion.div>
               );

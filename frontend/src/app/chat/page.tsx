@@ -20,6 +20,19 @@ import {
   FileText,
   Loader2
 } from "lucide-react";
+import { BackendWakeupBanner } from "@/components/BackendWakeupBanner";
+import {
+  addDaysToDateString,
+  DEFAULT_SHOP_TIMEZONE,
+  formatDateInTimeZone,
+  formatTimeInTimeZone,
+  getDateInTimeZone,
+  getHourMinuteInTimeZone,
+  getTimeZoneOffsetMinutes,
+  getTimeZoneShortLabel,
+  normalizeTimeZone,
+  toUtcIsoFromShopDateTime,
+} from "@/lib/timezone";
 
 type Role = "user" | "assistant" | "system";
 
@@ -169,31 +182,6 @@ function formatMoney(priceCents: number) {
   });
 }
 
-function toLocalDateInputValue(d = new Date()) {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function formatTime(iso: string) {
-  return new Date(iso).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-function formatDateLabel(dateStr: string) {
-  if (!dateStr) return "";
-  const [yyyy, mm, dd] = dateStr.split("-").map(Number);
-  const dt = new Date(yyyy, mm - 1, dd);
-  return dt.toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
-}
-
 function formatPromoDiscount(promo: Promo) {
   if (promo.discount_type === "PERCENT") {
     return `${promo.discount_value ?? 0}% off`;
@@ -256,9 +244,16 @@ function ChatPageContent() {
   const explicitSlug = slugFromParams || slugFromQuery;
   const targetSlug = explicitSlug || DEFAULT_SHOP_SLUG;
 
-  const [shopInfo, setShopInfo] = useState<{ id: number; slug: string; name: string } | null>(null);
+  const [shopInfo, setShopInfo] = useState<{
+    id: number;
+    slug: string;
+    name: string;
+    timezone?: string;
+  } | null>(null);
   const [resolvedShopSlug, setResolvedShopSlug] = useState<string | null>(explicitSlug);
   const [shopError, setShopError] = useState<string | null>(null);
+  const shopTimezone = normalizeTimeZone(shopInfo?.timezone);
+  const shopTzLabel = getTimeZoneShortLabel(shopTimezone);
   const getShopHeaders = useCallback(
     (extra?: Record<string, string>) => {
       const headers: Record<string, string> = { ...extra };
@@ -288,7 +283,9 @@ function ChatPageContent() {
   const [selectedService, setSelectedService] = useState<Service | null>(null);
   const [comboServiceId, setComboServiceId] = useState<number | null>(null);
   const [comboChoice, setComboChoice] = useState<"pending" | "accepted" | "declined" | null>(null);
-  const [dateStr, setDateStr] = useState<string>(toLocalDateInputValue());
+  const [dateStr, setDateStr] = useState<string>(() =>
+    getDateInTimeZone(DEFAULT_SHOP_TIMEZONE)
+  );
   const [slots, setSlots] = useState<Slot[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [selectedTime, setSelectedTime] = useState<string | null>(null); // Time string like "10:00 AM"
@@ -348,7 +345,20 @@ function ChatPageContent() {
     return newId;
   }, []);
 
-  const tzOffset = useMemo(() => -new Date().getTimezoneOffset(), []);
+  const tzOffset = useMemo(
+    () => getTimeZoneOffsetMinutes(shopTimezone, dateStr),
+    [shopTimezone, dateStr]
+  );
+
+  const formatTime = useCallback(
+    (iso: string) => formatTimeInTimeZone(iso, shopTimezone),
+    [shopTimezone]
+  );
+
+  const formatDateLabel = useCallback(
+    (value: string) => formatDateInTimeZone(value, shopTimezone),
+    [shopTimezone]
+  );
 
   const comboServiceIds =
     appliedPromo?.type === "SERVICE_COMBO_PROMO" &&
@@ -667,7 +677,7 @@ function ChatPageContent() {
         ? promo.constraints_json.perk_description
         : "";
     const endDate = promo.end_at_utc
-      ? new Date(promo.end_at_utc).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+      ? formatDateInTimeZone(promo.end_at_utc, shopTimezone, { month: "short", day: "numeric" })
       : "";
 
     if (promo.custom_copy) {
@@ -677,7 +687,7 @@ function ChatPageContent() {
         .replace(/\{discount\}/gi, discountLabel)
         .replace(/\{end_date\}/gi, endDate)
         .replace(/\{start_date\}/gi, promo.start_at_utc
-          ? new Date(promo.start_at_utc).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+          ? formatDateInTimeZone(promo.start_at_utc, shopTimezone, { month: "short", day: "numeric" })
           : ""
         )
         .trim();
@@ -888,7 +898,7 @@ function ChatPageContent() {
       setShopError(null);
       try {
         let activeSlug: string | null = explicitSlug;
-        let resolved: { id: number; slug: string; name: string } | null = null;
+        let resolved: { id: number; slug: string; name: string; timezone?: string } | null = null;
 
         const shopRes = await fetch(`${API_BASE}/shops/${encodeURIComponent(targetSlug)}`);
         if (shopRes.ok) {
@@ -897,8 +907,12 @@ function ChatPageContent() {
             id: Number(shopData.id),
             slug: String(shopData.slug),
             name: String(shopData.name),
+            timezone: shopData.timezone ? String(shopData.timezone) : DEFAULT_SHOP_TIMEZONE,
           };
           activeSlug = resolved.slug;
+          if (!pendingDateRef.current) {
+            setDateStr(getDateInTimeZone(resolved.timezone));
+          }
         } else if (shopRes.status === 404 && explicitSlug) {
           if (!cancelled) {
             setShopInfo(null);
@@ -1096,14 +1110,12 @@ function ChatPageContent() {
     
     setSelectedSlot(slot);
     setStage("HOLDING");
-    const start = new Date(slot.start_time);
-    const hh = String(start.getHours()).padStart(2, "0");
-    const mm = String(start.getMinutes()).padStart(2, "0");
+    const { hhmm } = getHourMinuteInTimeZone(slot.start_time, shopTimezone);
     await createHoldRequest({
       serviceId: selectedService.id,
       stylistId: slot.stylist_id,
       date: dateStr,
-      startTime: `${hh}:${mm}`,
+      startTime: hhmm,
       slot,
     });
   }
@@ -1133,73 +1145,48 @@ function ChatPageContent() {
 
   function parseDateFromText(text: string): string | null {
     const normalized = text.toLowerCase();
+    const todayInShop = getDateInTimeZone(shopTimezone);
     if (normalized.includes("today")) {
-      return toLocalDateInputValue(new Date());
+      return todayInShop;
     }
     if (normalized.includes("tomorrow")) {
-      return toLocalDateInputValue(new Date(Date.now() + 24 * 60 * 60 * 1000));
+      return addDaysToDateString(todayInShop, 1);
     }
     const isoMatch = normalized.match(/\b20\d{2}-\d{2}-\d{2}\b/);
     if (isoMatch) {
       return isoMatch[0];
     }
+
+    const monthMap: Record<string, number> = {
+      jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+      jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
+    };
+    const resolveMonthDay = (monthKey: string, day: number): string | null => {
+      const month = monthMap[monthKey];
+      if (!month || day < 1 || day > 31) {
+        return null;
+      }
+      const shopYear = Number(todayInShop.slice(0, 4));
+      const pad = (n: number) => String(n).padStart(2, "0");
+      let formatted = `${shopYear}-${pad(month)}-${pad(day)}`;
+      if (formatted < todayInShop) {
+        formatted = `${shopYear + 1}-${pad(month)}-${pad(day)}`;
+      }
+      return formatted;
+    };
+
     // Handle "Saturday, January 3" format
     const dayMonthMatch = normalized.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s*(\d{1,2})\b/);
     if (dayMonthMatch) {
-      const monthKey = dayMonthMatch[1];
-      const day = parseInt(dayMonthMatch[2], 10);
-      const monthMap: Record<string, number> = {
-        jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
-        jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11,
-      };
-      const month = monthMap[monthKey];
-      if (month !== undefined) {
-        const now = new Date();
-        let year = now.getFullYear();
-        const candidate = new Date(year, month, day);
-        if (candidate < now) {
-          year += 1;
-        }
-        return toLocalDateInputValue(new Date(year, month, day));
-      }
+      return resolveMonthDay(dayMonthMatch[1], parseInt(dayMonthMatch[2], 10));
     }
     const ordinalMatch = normalized.match(/\b(\d{1,2})(st|nd|rd|th)?\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/);
     if (ordinalMatch) {
-      const day = parseInt(ordinalMatch[1], 10);
-      const monthKey = ordinalMatch[3];
-      const monthMap: Record<string, number> = {
-        jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
-        jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11,
-      };
-      const month = monthMap[monthKey];
-      if (month !== undefined) {
-        const now = new Date();
-        let year = now.getFullYear();
-        const candidate = new Date(year, month, day);
-        if (candidate < now) {
-          year += 1;
-        }
-        return toLocalDateInputValue(new Date(year, month, day));
-      }
+      return resolveMonthDay(ordinalMatch[3], parseInt(ordinalMatch[1], 10));
     }
     const monthFirstMatch = normalized.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s*(\d{1,2})(st|nd|rd|th)?\b/);
     if (monthFirstMatch) {
-      const monthKey = monthFirstMatch[1];
-      const day = parseInt(monthFirstMatch[2], 10);
-      const monthMap: Record<string, number> = {
-        jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
-        jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11,
-      };
-      const month = monthMap[monthKey];
-      if (month !== undefined) {
-        const now = new Date();
-        let year = now.getFullYear();
-        const candidate = new Date(year, month, day);
-        if (candidate < now) {
-          year += 1;
-        }
-        return toLocalDateInputValue(new Date(year, month, day));
-      }
+      return resolveMonthDay(monthFirstMatch[1], parseInt(monthFirstMatch[2], 10));
     }
     return null;
   }
@@ -1255,8 +1242,8 @@ function ChatPageContent() {
     stylistName?: string | null
   ): Slot | null {
     const timeMatches = slotsToMatch.filter((slot) => {
-      const dt = new Date(slot.start_time);
-      return dt.getHours() === targetTime.hours && dt.getMinutes() === targetTime.minutes;
+      const hm = getHourMinuteInTimeZone(slot.start_time, shopTimezone);
+      return hm.hour === targetTime.hours && hm.minute === targetTime.minutes;
     });
     if (!timeMatches.length) return null;
     if (stylistName) {
@@ -1275,8 +1262,8 @@ function ChatPageContent() {
     targetTime: { hours: number; minutes: number }
   ): Slot[] {
     return slotsToMatch.filter((slot) => {
-      const dt = new Date(slot.start_time);
-      return dt.getHours() === targetTime.hours && dt.getMinutes() === targetTime.minutes;
+      const hm = getHourMinuteInTimeZone(slot.start_time, shopTimezone);
+      return hm.hour === targetTime.hours && hm.minute === targetTime.minutes;
     });
   }
 
@@ -1288,9 +1275,8 @@ function ChatPageContent() {
     extractedEmail: string | null,
     extractedName: string | null
   ): Promise<boolean> {
-    const timeStr = formatTime(
-      new Date(2000, 0, 1, parsedTime.hours, parsedTime.minutes).toISOString()
-    );
+    const hhmm = `${String(parsedTime.hours).padStart(2, "0")}:${String(parsedTime.minutes).padStart(2, "0")}`;
+    const timeStr = formatTime(toUtcIsoFromShopDateTime(dateStr, hhmm, shopTimezone));
     setSelectedTime(timeStr);
     
     const slotsAtTime = getSlotsAtTime(slotsToCheck, parsedTime);
@@ -1350,16 +1336,14 @@ function ChatPageContent() {
       return true;
     }
 
-    const start = new Date(slot.start_time);
-    const hh = String(start.getHours()).padStart(2, "0");
-    const mm = String(start.getMinutes()).padStart(2, "0");
-    
+    const { hhmm } = getHourMinuteInTimeZone(slot.start_time, shopTimezone);
+
     setStage("HOLDING");
     await createHoldRequest({
       serviceId: selectedService.id,
       stylistId: slot.stylist_id,
       date: dateStr,
-      startTime: `${hh}:${mm}`,
+      startTime: hhmm,
       slot,
       customerEmail: email,
       customerName: name || "Guest",
@@ -1473,15 +1457,13 @@ function ChatPageContent() {
       // If we're waiting for email to hold a slot and user just provided email
       const slotToHold = pendingSlotRef.current || selectedSlot;
       if (stage === "HOLDING" && extractedEmail && slotToHold && selectedService) {
-        const start = new Date(slotToHold.start_time);
-        const hh = String(start.getHours()).padStart(2, "0");
-        const mm = String(start.getMinutes()).padStart(2, "0");
+        const { hhmm } = getHourMinuteInTimeZone(slotToHold.start_time, shopTimezone);
         pendingSlotRef.current = null; // Clear the ref
         await createHoldRequest({
           serviceId: selectedService.id,
           stylistId: slotToHold.stylist_id,
           date: dateStr,
-          startTime: `${hh}:${mm}`,
+          startTime: hhmm,
           slot: slotToHold,
           customerEmail: extractedEmail,
           customerName: extractedName || customerName,
@@ -1835,12 +1817,10 @@ function ChatPageContent() {
       const [holdHour, holdMinute] = args.startTime.split(":").map(Number);
       const urlSlot: Slot | undefined =
         args.slot ||
-        slots.find(
-          (slot) =>
-            slot.stylist_id === args.stylistId &&
-            new Date(slot.start_time).getHours() === holdHour &&
-            new Date(slot.start_time).getMinutes() === holdMinute
-        );
+        slots.find((slot) => {
+          const hm = getHourMinuteInTimeZone(slot.start_time, shopTimezone);
+          return slot.stylist_id === args.stylistId && hm.hour === holdHour && hm.minute === holdMinute;
+        });
 
     // Send promo_id if we have an applied promo from an earlier trigger point
     const promoIdToSend = appliedPromo?.id ?? null;
@@ -1854,7 +1834,7 @@ function ChatPageContent() {
       customer_name: name,
       customer_email: email,
       customer_phone: customerPhone || undefined,
-      tz_offset_minutes: tzOffset,
+      tz_offset_minutes: getTimeZoneOffsetMinutes(shopTimezone, args.date),
       promo_id: promoIdToSend,
     };
 
@@ -1869,19 +1849,16 @@ function ChatPageContent() {
         setHold(data);
         // Remove the held slot from current view so it can't be selected again.
         setSlots((prev) =>
-          prev.filter(
-            (slot) =>
-              !(
-                slot.stylist_id === args.stylistId &&
-                new Date(slot.start_time).getHours() === holdHour &&
-                new Date(slot.start_time).getMinutes() === holdMinute
-              )
-          )
+          prev.filter((slot) => {
+            const hm = getHourMinuteInTimeZone(slot.start_time, shopTimezone);
+            return !(slot.stylist_id === args.stylistId && hm.hour === holdHour && hm.minute === holdMinute);
+          })
         );
         if (urlSlot) {
           setSelectedSlot(urlSlot);
         } else {
-          const dateObj = new Date(`${args.date}T${args.startTime}`);
+          const startIso = toUtcIsoFromShopDateTime(args.date, args.startTime, shopTimezone);
+          const dateObj = new Date(startIso);
           const totalDurationMinutes =
             svc.duration_minutes + (secondaryService?.duration_minutes ?? 0);
           setSelectedSlot({
@@ -1993,24 +1970,28 @@ function ChatPageContent() {
     setTentativeDate(null);
   }
 
-  // Generate next 7 days for date selection
+  // Generate next 7 days in shop timezone for date selection
   const dateOptions = useMemo(() => {
+    const todayInShop = getDateInTimeZone(shopTimezone);
     const dates = [];
     for (let i = 0; i < 7; i++) {
-      const d = new Date();
-      d.setDate(d.getDate() + i);
+      const value = addDaysToDateString(todayInShop, i);
       dates.push({
-        value: toLocalDateInputValue(d),
+        value,
         label:
           i === 0
             ? "Today"
             : i === 1
             ? "Tomorrow"
-            : d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }),
+            : formatDateInTimeZone(value, shopTimezone, {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+              }),
       });
     }
     return dates;
-  }, []);
+  }, [shopTimezone]);
 
   // Confirmation success popup (dismissible)
   const [showConfirmationPopup, setShowConfirmationPopup] = useState(false);
@@ -2066,6 +2047,7 @@ function ChatPageContent() {
 
   return (
     <div className="min-h-screen bg-[#0a0e1a] relative overflow-hidden">
+      <BackendWakeupBanner />
       {/* Animated Background */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none">
         <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-[#00d4ff]/10 rounded-full blur-[120px] animate-float" />
@@ -2234,7 +2216,10 @@ function ChatPageContent() {
                 {shopInfo?.name || "Convo"}
               </h1>
               <p className="text-sm text-gray-500">
-                {shopError || (shopInfo ? "AI Booking Receptionist" : "Multi-Tenant Salon Chat")}
+                {shopError ||
+                  (shopInfo
+                    ? `AI Booking Receptionist · ${shopTzLabel}`
+                    : "Multi-Tenant Salon Chat")}
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -2954,7 +2939,13 @@ function ChatPageContent() {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <p className="text-sm text-gray-500">{new Date(b.start_time).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</p>
+                          <p className="text-sm text-gray-500">
+                            {formatDateInTimeZone(b.start_time, shopTimezone, {
+                              weekday: "long",
+                              month: "long",
+                              day: "numeric",
+                            })}
+                          </p>
                           <h3 className="text-lg font-semibold text-white">
                             {b.secondary_service_name
                               ? `${b.service_name} + ${b.secondary_service_name}`

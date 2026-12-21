@@ -19,7 +19,8 @@ import asyncio
 import os
 import sys
 import uuid
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -31,6 +32,16 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from app.cab_models import (  # noqa: E402
+    CabBooking,
+    CabBookingChannel,
+    CabBookingStatus,
+    CabDriver,
+    CabDriverStatus,
+    CabOwner,
+    CabPricingRule,
+    CabVehicleType,
+)
 from app.core.config import get_settings  # noqa: E402
 from app.core.db import prepare_async_database_url  # noqa: E402
 from app.employee_auth import hash_pin  # noqa: E402
@@ -64,6 +75,59 @@ DEMO_SHOP_PHONE = "+15550192834"
 DEMO_SHOP_LAT = 40.7265
 DEMO_SHOP_LON = -73.9977
 DEMO_PHONE_LABEL = "Main Reception"
+
+DEMO_CAB_SHOP_SLUG = "metro-cab"
+DEMO_CAB_SHOP_NAME = "Metro City Cab"
+DEMO_CAB_SHOP_TIMEZONE = "America/New_York"
+DEMO_CAB_SHOP_ADDRESS = "350 5th Ave, New York, NY 10118"
+DEMO_CAB_SHOP_CATEGORY = "cab"
+DEMO_CAB_SHOP_PHONE = "+15550192900"
+DEMO_CAB_LAT = 40.7484
+DEMO_CAB_LON = -73.9857
+
+DEMO_CAB_DRIVERS: list[dict[str, str]] = [
+    {"name": "Carlos Mendez", "phone": "+15550192911"},
+    {"name": "Hannah Kim", "phone": "+15550192912"},
+]
+
+DEMO_CAB_BOOKINGS: list[dict[str, Any]] = [
+    {
+        "key": "cab-booking-1",
+        "day_offset": 1,
+        "hour": 9,
+        "minute": 30,
+        "pickup_text": "JFK Airport Terminal 4",
+        "drop_text": "Midtown Manhattan",
+        "vehicle_type": CabVehicleType.SEDAN_4,
+        "distance_miles": Decimal("18.0"),
+        "duration_minutes": 45,
+        "raw_price": Decimal("72.00"),
+        "final_price": Decimal("75.00"),
+        "status": CabBookingStatus.CONFIRMED,
+        "customer_name": "Claire Bennett",
+        "customer_email": "claire.bennett@example.com",
+        "customer_phone": "+15550192921",
+        "driver_name": "Carlos Mendez",
+    },
+    {
+        "key": "cab-booking-2",
+        "day_offset": 1,
+        "hour": 14,
+        "minute": 15,
+        "pickup_text": "214 Mercer St, New York, NY",
+        "drop_text": "Newark Liberty Airport (EWR)",
+        "vehicle_type": CabVehicleType.SUV,
+        "distance_miles": Decimal("15.5"),
+        "duration_minutes": 38,
+        "raw_price": Decimal("80.60"),
+        "final_price": Decimal("80.00"),
+        "status": CabBookingStatus.PENDING,
+        "customer_name": "David Morales",
+        "customer_email": "david.morales@example.com",
+        "customer_phone": "+15550192922",
+        "driver_name": None,
+    },
+]
 
 DEMO_SERVICES: list[dict[str, Any]] = [
     {"name": "Signature Haircut", "duration_minutes": 60, "price_cents": 8500},
@@ -470,6 +534,24 @@ async def _ensure_customers(
     return by_email, profiles_created
 
 
+def compute_shop_booking_window(
+    *,
+    base_local_date: date,
+    day_offset: int,
+    hour: int,
+    minute: int,
+    duration_minutes: int,
+    shop_timezone: str = DEMO_SHOP_TIMEZONE,
+) -> tuple[datetime, datetime]:
+    """Compute timezone-aligned UTC start/end timestamps from a shop-local clock time."""
+    shop_tz = ZoneInfo(shop_timezone or DEMO_SHOP_TIMEZONE)
+    local_date = base_local_date + timedelta(days=day_offset)
+    local_start = datetime.combine(local_date, time(hour, minute), tzinfo=shop_tz)
+    start_utc = local_start.astimezone(timezone.utc)
+    end_utc = start_utc + timedelta(minutes=duration_minutes)
+    return start_utc, end_utc
+
+
 async def _ensure_bookings(
     session: AsyncSession,
     shop: Shop,
@@ -478,7 +560,8 @@ async def _ensure_bookings(
     customers_by_email: dict[str, Customer],
     promos_by_code: dict[str, Promo],
 ) -> int:
-    shop_tz = ZoneInfo(shop.timezone or DEMO_SHOP_TIMEZONE)
+    shop_tz_name = shop.timezone or DEMO_SHOP_TIMEZONE
+    shop_tz = ZoneInfo(shop_tz_name)
     base_local_date = datetime.now(shop_tz).date()
     created = 0
 
@@ -493,12 +576,14 @@ async def _ensure_bookings(
         service = services_by_name[item["service"]]
         stylist = stylists_by_name[item["stylist"]]
         customer = customers_by_email[item["customer_email"]]
-        local_date = base_local_date + timedelta(days=item["day_offset"])
-        local_start = datetime.combine(
-            local_date, time(item["hour"], item["minute"]), tzinfo=shop_tz
+        start_utc, end_utc = compute_shop_booking_window(
+            base_local_date=base_local_date,
+            day_offset=item["day_offset"],
+            hour=item["hour"],
+            minute=item["minute"],
+            duration_minutes=service.duration_minutes,
+            shop_timezone=shop_tz_name,
         )
-        start_utc = local_start.astimezone(timezone.utc)
-        end_utc = start_utc + timedelta(minutes=service.duration_minutes)
 
         overlapping = await session.scalar(
             select(Booking.id).where(
@@ -663,6 +748,178 @@ async def seed_demo_salon(
         await engine.dispose()
 
 
+async def _ensure_cab_shop(session: AsyncSession) -> tuple[Shop, bool]:
+    existing = await session.scalar(select(Shop).where(Shop.slug == DEMO_CAB_SHOP_SLUG))
+    if existing is not None:
+        return existing, False
+
+    shop = Shop(
+        name=DEMO_CAB_SHOP_NAME,
+        slug=DEMO_CAB_SHOP_SLUG,
+        timezone=DEMO_CAB_SHOP_TIMEZONE,
+        address=DEMO_CAB_SHOP_ADDRESS,
+        category=DEMO_CAB_SHOP_CATEGORY,
+        phone_number=DEMO_CAB_SHOP_PHONE,
+        latitude=DEMO_CAB_LAT,
+        longitude=DEMO_CAB_LON,
+    )
+    session.add(shop)
+    await session.flush()
+    return shop, True
+
+
+async def _ensure_cab_owner_and_pricing(
+    session: AsyncSession, shop: Shop
+) -> tuple[CabOwner, int]:
+    cab_owner = await session.scalar(select(CabOwner).where(CabOwner.shop_id == shop.id))
+    if cab_owner is None:
+        cab_owner = CabOwner(
+            shop_id=shop.id,
+            business_name=shop.name,
+            email="dispatch@metro-cab.example.com",
+            phone=DEMO_CAB_SHOP_PHONE,
+            whatsapp_phone=DEMO_CAB_SHOP_PHONE,
+            active=True,
+        )
+        session.add(cab_owner)
+        await session.flush()
+
+    rule_created = 0
+    pricing_rule = await session.scalar(
+        select(CabPricingRule).where(CabPricingRule.shop_id == shop.id)
+    )
+    if pricing_rule is None:
+        session.add(
+            CabPricingRule(
+                shop_id=shop.id,
+                cab_owner_id=cab_owner.id,
+                per_mile_rate=Decimal("4.00"),
+                rounding_step=Decimal("5.00"),
+                minimum_fare=Decimal("15.00"),
+                currency="USD",
+                vehicle_multipliers={"SEDAN_4": 1.0, "SUV": 1.3, "VAN": 1.5},
+                active=True,
+            )
+        )
+        await session.flush()
+        rule_created = 1
+
+    return cab_owner, rule_created
+
+
+async def _ensure_cab_drivers(
+    session: AsyncSession, cab_owner: CabOwner
+) -> tuple[dict[str, CabDriver], int]:
+    result = await session.execute(
+        select(CabDriver).where(CabDriver.cab_owner_id == cab_owner.id)
+    )
+    by_name: dict[str, CabDriver] = {d.name: d for d in result.scalars().all()}
+    created = 0
+    for item in DEMO_CAB_DRIVERS:
+        if item["name"] in by_name:
+            continue
+        driver = CabDriver(
+            cab_owner_id=cab_owner.id,
+            name=item["name"],
+            phone=item["phone"],
+            whatsapp_phone=item["phone"],
+            status=CabDriverStatus.ACTIVE,
+        )
+        session.add(driver)
+        await session.flush()
+        by_name[driver.name] = driver
+        created += 1
+    return by_name, created
+
+
+async def _ensure_cab_bookings(
+    session: AsyncSession, shop: Shop, drivers_by_name: dict[str, CabDriver]
+) -> int:
+    shop_tz = ZoneInfo(shop.timezone or DEMO_CAB_SHOP_TIMEZONE)
+    base_local_date = datetime.now(shop_tz).date()
+    created = 0
+    for item in DEMO_CAB_BOOKINGS:
+        booking_uuid = uuid.uuid5(uuid.NAMESPACE_URL, f"convo:demo:{shop.slug}:{item['key']}")
+        exists = await session.scalar(
+            select(CabBooking.id).where(CabBooking.shop_id == shop.id, CabBooking.id == booking_uuid)
+        )
+        if exists is not None:
+            continue
+
+        pickup_utc, _ = compute_shop_booking_window(
+            base_local_date=base_local_date,
+            day_offset=item["day_offset"],
+            hour=item["hour"],
+            minute=item["minute"],
+            duration_minutes=item["duration_minutes"],
+            shop_timezone=shop.timezone or DEMO_CAB_SHOP_TIMEZONE,
+        )
+        driver = drivers_by_name.get(item["driver_name"]) if item["driver_name"] else None
+        mult = Decimal("1.3") if item["vehicle_type"] == CabVehicleType.SUV else Decimal("1.0")
+        session.add(
+            CabBooking(
+                id=booking_uuid,
+                shop_id=shop.id,
+                channel=CabBookingChannel.WEB,
+                pickup_text=item["pickup_text"],
+                drop_text=item["drop_text"],
+                pickup_time=pickup_utc,
+                vehicle_type=item["vehicle_type"],
+                passengers=2,
+                luggage=2,
+                customer_name=item["customer_name"],
+                customer_email=item["customer_email"],
+                customer_phone=item["customer_phone"],
+                distance_miles=item["distance_miles"],
+                duration_minutes=item["duration_minutes"],
+                per_mile_rate_snapshot=Decimal("4.00"),
+                rounding_step_snapshot=Decimal("5.00"),
+                minimum_fare_snapshot=Decimal("15.00"),
+                vehicle_multiplier_snapshot=mult,
+                raw_price=item["raw_price"],
+                final_price=item["final_price"],
+                pricing_locked=(item["status"] == CabBookingStatus.CONFIRMED),
+                status=item["status"],
+                assigned_driver_id=driver.id if driver else None,
+            )
+        )
+        created += 1
+    return created
+
+
+async def seed_demo_cab(
+    *,
+    database_url: str,
+    owner_user_id: str | None = None,
+) -> dict[str, Any]:
+    """Seed the Metro City Cab demo shop (`metro-cab`) idempotently."""
+    async_url, connect_args = prepare_async_database_url(database_url)
+    engine = create_async_engine(async_url, connect_args=connect_args, pool_pre_ping=True)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+    try:
+        async with session_factory() as session:
+            shop, shop_created = await _ensure_cab_shop(session)
+            cab_owner, pricing_created = await _ensure_cab_owner_and_pricing(session, shop)
+            drivers_by_name, drivers_created = await _ensure_cab_drivers(session, cab_owner)
+            bookings_created = await _ensure_cab_bookings(session, shop, drivers_by_name)
+            owner_status = await _ensure_owner_member(session, shop, owner_user_id)
+            await session.commit()
+
+            return {
+                "shop_id": shop.id,
+                "slug": shop.slug,
+                "name": shop.name,
+                "shop_created": shop_created,
+                "pricing_created": pricing_created,
+                "drivers_created": drivers_created,
+                "bookings_created": bookings_created,
+                "owner_status": owner_status,
+            }
+    finally:
+        await engine.dispose()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Idempotently seed Atelier Hair Studio demo salon for portfolio deployment."
@@ -682,11 +939,17 @@ def main() -> None:
         default="1234",
         help="Demo employee PIN hashed with bcrypt for seeded stylists (default: 1234).",
     )
+    parser.add_argument(
+        "--seed-cab",
+        action="store_true",
+        help="Also seed the Metro City Cab demo shop (metro-cab) with pricing, drivers, and rides.",
+    )
     args = parser.parse_args()
 
+    db_url = _resolve_database_url(args.database_url)
     summary = asyncio.run(
         seed_demo_salon(
-            database_url=_resolve_database_url(args.database_url),
+            database_url=db_url,
             owner_user_id=args.owner_user_id,
             demo_pin=args.pin,
         )
@@ -708,6 +971,26 @@ def main() -> None:
         print(f"Owner membership status: {summary['owner_status']}")
     print(f"Employee portal: /employee/{summary['slug']} (demo PIN: {summary['demo_pin']})")
     print(f"Owner dashboard: /s/{summary['slug']}/owner")
+
+    if args.seed_cab:
+        cab_summary = asyncio.run(
+            seed_demo_cab(
+                database_url=db_url,
+                owner_user_id=args.owner_user_id,
+            )
+        )
+        print(
+            f"Demo cab ready: {cab_summary['name']} (slug={cab_summary['slug']}, id={cab_summary['shop_id']})"
+        )
+        print(
+            "Cab counts -> "
+            f"shop={int(cab_summary['shop_created'])}, "
+            f"pricing={cab_summary['pricing_created']}, "
+            f"drivers={cab_summary['drivers_created']}, "
+            f"bookings={cab_summary['bookings_created']}"
+        )
+        print(f"Public cab booking: /s/{cab_summary['slug']}/cab")
+        print(f"Cab owner dashboard: /s/{cab_summary['slug']}/owner/cab")
 
 
 if __name__ == "__main__":

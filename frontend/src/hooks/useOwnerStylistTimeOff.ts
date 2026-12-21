@@ -4,11 +4,11 @@
  */
 
 import { useState, useCallback } from "react";
-import { getApiBase, getTimezoneOffset } from "@/lib/owner-utils";
+import { getApiBase } from "@/lib/owner-utils";
+import { getTimeZoneOffsetMinutes, normalizeTimeZone } from "@/lib/timezone";
 import { useGetAuthToken } from "@/lib/api.client";
 
 const API_BASE = getApiBase();
-const TZ_OFFSET = getTimezoneOffset();
 
 export type OwnerTimeOffEntry = {
   start_time: string;
@@ -17,7 +17,8 @@ export type OwnerTimeOffEntry = {
   reason?: string | null;
 };
 
-export function useOwnerStylistTimeOff(shopSlug?: string) {
+export function useOwnerStylistTimeOff(shopSlug?: string, shopTimezone?: string) {
+  const activeTimeZone = normalizeTimeZone(shopTimezone);
   const getAuthToken = useGetAuthToken();
   const [timeOffEntries, setTimeOffEntries] = useState<Record<number, OwnerTimeOffEntry[]>>({});
   const [openStylistId, setOpenStylistId] = useState<number | null>(null);
@@ -44,8 +45,9 @@ export function useOwnerStylistTimeOff(shopSlug?: string) {
         return [];
       }
 
+      const tzOffset = getTimeZoneOffsetMinutes(activeTimeZone);
       const res = await fetch(
-        getEndpoint(`/owner/stylists/${stylistId}/time_off?tz_offset_minutes=${TZ_OFFSET}`),
+        getEndpoint(`/owner/stylists/${stylistId}/time_off?tz_offset_minutes=${tzOffset}`),
         {
           headers: { Authorization: `Bearer ${token}` },
         }
@@ -62,7 +64,7 @@ export function useOwnerStylistTimeOff(shopSlug?: string) {
       setLoading(false);
     }
     return [];
-  }, [timeOffEntries, getEndpoint, shopSlug, getAuthToken]);
+  }, [timeOffEntries, getEndpoint, shopSlug, getAuthToken, activeTimeZone]);
 
   const toggleStylistTimeOff = useCallback((stylistId: number) => {
     const next = openStylistId === stylistId ? null : stylistId;

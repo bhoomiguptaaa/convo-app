@@ -835,3 +835,83 @@ class TestDeployDatabaseUrlNormalization:
         normalized, connect_args = prepare_async_database_url(raw)
         assert normalized == "postgresql+asyncpg://user:pass@db.example.com/convo?application_name=convo"
         assert connect_args == {"ssl": "require"}
+
+
+class TestShopTimezoneAndDemoSeed:
+    """DB-free tests for shop timezone resolution, seed timing consistency, and cab quote fallback."""
+
+    def test_compute_shop_booking_window_respects_est_and_edt(self):
+        from scripts.seed_demo_salon import compute_shop_booking_window
+
+        # Winter EST (-05:00): 10:00 AM New York == 15:00 UTC
+        est_start, est_end = compute_shop_booking_window(
+            base_local_date=date(2026, 1, 15),
+            day_offset=0,
+            hour=10,
+            minute=0,
+            duration_minutes=150,
+            shop_timezone="America/New_York",
+        )
+        assert est_start == datetime(2026, 1, 15, 15, 0, tzinfo=timezone.utc)
+        assert est_end == datetime(2026, 1, 15, 17, 30, tzinfo=timezone.utc)
+
+        # Summer EDT (-04:00): 10:00 AM New York == 14:00 UTC
+        edt_start, edt_end = compute_shop_booking_window(
+            base_local_date=date(2026, 7, 15),
+            day_offset=0,
+            hour=10,
+            minute=0,
+            duration_minutes=60,
+            shop_timezone="America/New_York",
+        )
+        assert edt_start == datetime(2026, 7, 15, 14, 0, tzinfo=timezone.utc)
+        assert edt_end == datetime(2026, 7, 15, 15, 0, tzinfo=timezone.utc)
+
+    def test_resolve_shop_tz_offset_uses_shop_timezone_when_omitted(self):
+        ctx = ShopContext(
+            shop_id=2,
+            shop_slug="atelier-studio",
+            shop_name="Atelier Hair Studio",
+            timezone="America/New_York",
+            source=ShopResolutionSource.URL_SLUG,
+        )
+        assert routes_scoped._resolve_shop_tz_offset(ctx, date(2026, 1, 15), None) == -300
+        assert routes_scoped._resolve_shop_tz_offset(ctx, date(2026, 7, 15), None) == -240
+        assert routes_scoped._resolve_shop_tz_offset(ctx, date(2026, 7, 15), -420) == -420
+
+    @pytest.mark.asyncio
+    async def test_cab_route_pricing_falls_back_to_mock_without_maps_key(self, monkeypatch):
+        from decimal import Decimal
+        from app import cab_booking
+        from app.cab_models import CabPricingRule, CabVehicleType
+
+        monkeypatch.setattr(cab_booking.settings, "google_maps_api_key", None)
+        rule = CabPricingRule(
+            shop_id=2,
+            per_mile_rate=Decimal("4.00"),
+            rounding_step=Decimal("5.00"),
+            minimum_fare=Decimal("15.00"),
+            currency="USD",
+            vehicle_multipliers={"SEDAN_4": 1.0, "SUV": 1.3, "VAN": 1.5},
+            active=True,
+        )
+        quote = await cab_booking.calculate_route_and_price(
+            pickup_text="JFK Airport Terminal 4",
+            drop_text="Midtown Manhattan",
+            pricing_rule=rule,
+            vehicle_type=CabVehicleType.SEDAN_4,
+        )
+        assert float(quote["distance_miles"]) > 0
+        assert int(quote["duration_minutes"]) > 0
+        assert float(quote["final_price"]) >= 15.0
+
+    def test_demo_seed_cab_constants_present(self):
+        from scripts.seed_demo_salon import (
+            DEMO_CAB_BOOKINGS,
+            DEMO_CAB_DRIVERS,
+            DEMO_CAB_SHOP_SLUG,
+        )
+
+        assert DEMO_CAB_SHOP_SLUG == "metro-cab"
+        assert len(DEMO_CAB_DRIVERS) == 2
+        assert len(DEMO_CAB_BOOKINGS) == 2

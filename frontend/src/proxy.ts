@@ -17,8 +17,9 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
 // Define public routes that DON'T require authentication
 const isPublicRoute = createRouteMatcher([
-  // Home, owner portal landing & auth pages
+  // Home, public owner demo, owner portal landing & auth pages
   "/",
+  "/demo(.*)",
   "/owner-landing(.*)",
   "/sign-in(.*)",
   "/sign-up(.*)",

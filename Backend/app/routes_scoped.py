@@ -1822,10 +1822,26 @@ async def list_stylists_with_details(session: AsyncSession, shop_id: int):
     ]
 
 
+def _resolve_shop_tz_offset(
+    ctx: ShopContext,
+    target_date=None,
+    tz_offset_minutes: int | None = None,
+) -> int:
+    """Use explicit tz_offset_minutes when provided, else compute from ctx.timezone."""
+    if tz_offset_minutes is not None:
+        return tz_offset_minutes
+    tz_name = getattr(ctx, "timezone", None) or settings.chat_timezone
+    tz = ZoneInfo(tz_name)
+    ref_day = target_date or datetime.now(tz).date()
+    ref_local = datetime.combine(ref_day, time(12, 0), tzinfo=tz)
+    offset = ref_local.utcoffset()
+    return int(offset.total_seconds() // 60) if offset is not None else 0
+
+
 @router.get("/owner/schedule", response_model=OwnerScheduleResponse)
 async def scoped_owner_schedule(
     date: str,
-    tz_offset_minutes: int = 0,
+    tz_offset_minutes: int | None = None,
     ctx: ShopContext = Depends(get_shop_context_from_slug),
     session: AsyncSession = Depends(get_session),
     user_id: str = Depends(get_current_user_id),
@@ -1857,10 +1873,12 @@ async def scoped_owner_schedule(
     except ValueError as err:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format") from err
 
+    resolved_offset = _resolve_shop_tz_offset(ctx, local_date, tz_offset_minutes)
+
     stylists = await list_stylists_with_details(session, ctx.shop_id)
 
-    day_start = to_utc_from_local(local_date, time(0, 0), tz_offset_minutes)
-    day_end = to_utc_from_local(local_date + timedelta(days=1), time(0, 0), tz_offset_minutes)
+    day_start = to_utc_from_local(local_date, time(0, 0), resolved_offset)
+    day_end = to_utc_from_local(local_date + timedelta(days=1), time(0, 0), resolved_offset)
 
     # Fetch bookings for the day (outerjoin optional secondary service to avoid N+1)
     from .models import Service  # Already imported at top
@@ -1895,8 +1913,8 @@ async def scoped_owner_schedule(
             status=booking.status.value,
             preferred_style_text=booking.preferred_style_text,
             preferred_style_image_url=booking.preferred_style_image_url,
-            start_time=to_local_time_str(booking.start_at_utc, tz_offset_minutes),
-            end_time=to_local_time_str(booking.end_at_utc, tz_offset_minutes),
+            start_time=to_local_time_str(booking.start_at_utc, resolved_offset),
+            end_time=to_local_time_str(booking.end_at_utc, resolved_offset),
         )
         for booking, service, stylist, secondary_service in booking_result.all()
     ]
@@ -1943,13 +1961,15 @@ class OwnerTimeOffEntry(BaseModel):
 @router.get("/owner/stylists/{stylist_id}/time_off", response_model=list[OwnerTimeOffEntry])
 async def scoped_owner_time_off_for_stylist(
     stylist_id: int,
-    tz_offset_minutes: int = 0,
+    tz_offset_minutes: int | None = None,
     ctx: ShopContext = Depends(get_shop_context_from_slug),
     session: AsyncSession = Depends(get_session),
     user_id: str = Depends(get_current_user_id),
 ):
     """Get time-off entries for a single stylist belonging to the shop (OWNER/MANAGER only)."""
     await require_owner_or_manager(ctx, user_id, session)
+
+    resolved_offset = _resolve_shop_tz_offset(ctx, None, tz_offset_minutes)
 
     stylist_result = await session.execute(
         select(Stylist).where(Stylist.id == stylist_id, Stylist.shop_id == ctx.shop_id)
@@ -1969,9 +1989,9 @@ async def scoped_owner_time_off_for_stylist(
     )
     return [
         OwnerTimeOffEntry(
-            start_time=to_local_time_str(block.start_at_utc, tz_offset_minutes),
-            end_time=to_local_time_str(block.end_at_utc, tz_offset_minutes),
-            date=to_local_date_str(block.start_at_utc, tz_offset_minutes),
+            start_time=to_local_time_str(block.start_at_utc, resolved_offset),
+            end_time=to_local_time_str(block.end_at_utc, resolved_offset),
+            date=to_local_date_str(block.start_at_utc, resolved_offset),
             reason=block.reason,
         )
         for block in result.scalars().all()
